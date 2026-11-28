@@ -3678,7 +3678,12 @@ function FIGHT.ps_draw(sid, sc)                                     -- (Hex link
     if st == nil then return; end
     local t = os.clock() - st.ts;
     if t > st.dur then return; end
-    return FIGHT.ps_alt(sid, st, t);
+    local fg_ = nil;                                                 -- (the whole screen to draw in: on a PC where ImGui's own size is smaller than the
+    pcall(function() fg_ = imgui.GetForegroundDrawList(); end);      --  screen, every letter past its edge was dropped - SKILLC, START C, Gravit - while
+    local clip_ = fg_ ~= nil and pcall(C.fullclip, fg_);             --  the lines still drew: Arestia)
+    local ok_, r_ = pcall(FIGHT.ps_alt, sid, st, t);
+    if clip_ then pcall(function() fg_:PopClipRect(); end); end
+    return r_;
 end
 -- Hex link's skillchain Banner, at the top of the screen in the middle: the chain's name big in spaced capitals, tracking
 -- in; two lines either side of it are the time; your weapon skills in one line under it (result and level); Magic Burst
