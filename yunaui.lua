@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.74';
+addon.version = '1.1.75';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -14468,7 +14468,7 @@ end
 -- from the user's own design), drawn in 40 slices: each dash lit or faint by how far the experience has got.
 -- Beside it: the jobs, the points and the % in pink.
 C.RING = { n = 40, mid = 0.435, r1 = 0.355, r2 = 0.5 };             -- (in the picture: the dashes' middle, the slices' inner and outer edge)
-function C.exp_ring(sc, v, job, label)
+function C.exp_ring(sc, v, job, label, third)
     if not plain_window('YunaUI Exp##yui_exp', 'exp_x', 'exp_y') then imgui.End(); imgui.PopStyleVar(2); return; end
     local dl = imgui.GetWindowDrawList();
     local x, y = imgui.GetCursorScreenPos();
@@ -14542,12 +14542,17 @@ function C.exp_ring(sc, v, job, label)
     local lh = imgui.GetTextLineHeight();
     local gap = 6 * tsc;
     local tx = cx + R + L + 24 * sc;
-    local ty = cy - (lh * 2 + gap) / 2;                              -- (two lines beside it: the % is inside the ring)
+    local nl = third and 3 or 2;                                     -- (two lines beside it: the % is inside the ring - a third for your merits)
+    local ty = cy - (lh * nl + gap * (nl - 1)) / 2;
     outlined(dl, tx, ty, job, { 0.97, 0.96, 0.98, 1 });
     outlined(dl, tx, ty + lh + gap, label, { 0.84, 0.83, 0.88, 1 });
     local tw = math.max(imgui.CalcTextSize(job), imgui.CalcTextSize(label));
+    if third then
+        outlined(dl, tx, ty + (lh + gap) * 2, third, YUI_HEX and { C.GOLDH2[1], C.GOLDH2[2], C.GOLDH2[3], 1 } or { 1.00, 0.62, 0.80, 1 });
+        tw = math.max(tw, imgui.CalcTextSize(third));
+    end
     unsized(pushed);
-    imgui.Dummy({ (tx - x) + tw + 20, math.max(R * 2 + L * 2, lh * 2 + gap) + 20 });
+    imgui.Dummy({ (tx - x) + tw + 20, math.max(R * 2 + L * 2, lh * nl + gap * (nl - 1)) + 20 });
     end_plain('exp_x', 'exp_y');
 end
 -- your jobs and experience (or limit points), for the map hub: nil when there's no character
@@ -14597,6 +14602,10 @@ function C.gil_diff(gil)                                             -- what jus
         if now - G.t > 9.5 then G.base = G.prev; end                 -- (the last one had faded: a new count)
         G.prev, G.t = gil, now;
     end
+    if cfg.gil_session and gil_start and gil > 0 then                -- (BARS > GIL > Session total: what you made or spent since you logged in, kept
+        G.sess = gil - gil_start;                                    --  up - not gone after 8 s; Teknetic. A zone's 0 for a moment keeps the last)
+    end
+    if cfg.gil_session then return G.sess or 0, 1; end
     local ga = math.max(0, math.min(1, 1 - (now - (G.t or -99) - 8) / 1.5));
     return (ga > 0 and G.base) and (gil - G.base) or 0, ga;
 end
@@ -14611,10 +14620,10 @@ local function draw_exp(dt)
     local lvl, sub, sublvl = pl:GetMainJobLevel() or 0, pl:GetSubJob() or 0, pl:GetSubJobLevel() or 0;
     local cur, need = pl:GetExpCurrent() or 0, pl:GetExpNeeded() or 1;
     local limit = (pl.GetIsLimitModeEnabled and pl:GetIsLimitModeEnabled()) and C.lv75(pl, lvl);
-    local label, v;
-    if limit then
-        local lp, mp, mpx = pl:GetLimitPoints() or 0, pl:GetMeritPoints() or 0, pl:GetMeritPointsMax() or 0;
-        label, v = string.format('LIMIT %s / 10,000   MERITS %d/%d', commas(lp), mp, mpx), lp / 10000;
+    local label, v, third;
+    if limit then                                                    -- (your merits on a line of their own, under the limit points: at the end of
+        local lp, mp, mpx = pl:GetLimitPoints() or 0, pl:GetMeritPoints() or 0, pl:GetMeritPointsMax() or 0;   --  that line they were cut off - Arestia)
+        label, v, third = string.format('LIMIT %s / 10,000', commas(lp)), lp / 10000, string.format('MERITS %d/%d', mp, mpx);
     else
         label, v = string.format('EXP %s / %s', commas(cur), commas(need)), (need > 0) and (cur / need) or 0;
     end
@@ -14625,7 +14634,7 @@ local function draw_exp(dt)
     end
     v = math.max(0, math.min(1, v));
     local job = (JOBS[pl:GetMainJob()] or '?') .. ' ' .. lvl .. ((JOBS[sub] and sublvl > 0) and (' / ' .. JOBS[sub] .. ' ' .. sublvl) or '');
-    do return C.exp_ring(sc, v, job, label); end                     -- (the ring: the old bar look is gone)
+    do return C.exp_ring(sc, v, job, label, third); end              -- (the ring: the old bar look is gone)
     if plain_window('YunaUI Exp##yui_exp', 'exp_x', 'exp_y') then
         local dl = imgui.GetWindowDrawList();
         local x, y = imgui.GetCursorScreenPos();
@@ -19663,6 +19672,8 @@ local function draw_window()
             row_pick('##yui_bs', 'Look', 'bag_style', { { 'row', 'Row' }, { 'grid', 'Grid' }, { 'dots', 'Dots' }, { 'bar', 'Bar' } });
             row_slider('##yui_s_gb', 'Size', 'gb_scale', 0.5, 2.5, 0.05, '%.2fx');
             end
+            section('GIL CHANGE');                                   -- (every look - on its own, docked to the minimap or on the map)
+            row_switch('##yui_gsess', 'Session total', 'gil_session', "On: under your gil, what you made or spent since you logged in - it stays. Off: each change shows for a few seconds, then fades.");
         elseif tab == 5 then
             ------------------------------------------------------------------ CHAT
             section('CHAT');
