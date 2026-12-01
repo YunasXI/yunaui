@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.73';
+addon.version = '1.1.74';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -16201,6 +16201,8 @@ function PET.draw(dt)
             local lh_ = imgui.GetTextLineHeight();
             local ch_ = ALLY.ch(lh_, sc, true);
             local m_ = { name = d.name, hpp = d.hp * grow, mpp = d.mp * grow, tp = d.tp, inzone = true, job = pl:GetMainJob(), tagtext = 'PET',
+                         hp = string.format('%d%%', math.floor(d.hp * 100 + 0.5)),   -- (the game gives a pet's HP and MP only as a % - no points: the row's numbers
+                         mp = (d.mp > 0) and string.format('%d%%', math.floor(d.mp * 100 + 0.5)) or '',   --  showed 0 (Dracko) - a pet with no MP: none)
                          dist = d.dist, idx = (d.idx > 0) and d.idx or 0, fake = d.idx < 0 };
             pcall(ALLY.hexrow, dl, m_, 40, x, x + w, y + ch_ / 2, ch_, lh_, sc, 1, true, false);
             imgui.SetWindowFontScale(fs_);
