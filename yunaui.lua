@@ -16093,6 +16093,8 @@ PET.ABILS = {
 function PET.sync(e)                                                -- 0x068: the pet's owner and what it's targeting
     local me = AshitaCore:GetMemoryManager():GetParty():GetMemberServerId(0);
     if struct.unpack('I', e.data, 0x08 + 1) ~= me then return; end
+    PET.pk = { idx = struct.unpack('H', e.data, 0x0C + 1), hpp = struct.unpack('B', e.data, 0x0E + 1),   -- (the pet's HP / MP % and TP as the server sends them:
+               mpp = struct.unpack('B', e.data, 0x0F + 1), tp = struct.unpack('H', e.data, 0x10 + 1) };  --  read from memory they can stay 0 - Dracko's pet showed empty)
     local t = struct.unpack('I', e.data, 0x14 + 1);
     if t and t ~= 0 then PET.target = t; PET.tidx = nil; end
 end
@@ -16143,7 +16145,14 @@ function PET.draw(dt)
     if pi ~= 0 and (ent:GetName(pi) or '') ~= '' then
         local tp = pl:GetPetTP() or 0;
         if tp < 0 or tp > 3000 then tp = 0; end
-        d = { name = ent:GetName(pi), hp = (ent:GetHPPercent(pi) or 0) / 100, mp = (pl:GetPetMPPercent() or 0) / 100, tp = tp,
+        local hp_, mp_ = ent:GetHPPercent(pi) or 0, pl:GetPetMPPercent() or 0;
+        local pk = PET.pk;                                           -- (memory gave 0: the server's own numbers for this pet)
+        if pk and pk.idx == pi then
+            if hp_ <= 0 and (pk.hpp or 0) > 0 then hp_ = pk.hpp; end
+            if mp_ <= 0 and (pk.mpp or 0) > 0 then mp_ = pk.mpp; end
+            if tp <= 0 and (pk.tp or 0) > 0 and pk.tp <= 3000 then tp = pk.tp; end
+        end
+        d = { name = ent:GetName(pi), hp = math.min(100, hp_) / 100, mp = math.min(100, mp_) / 100, tp = tp,
             dist = math.sqrt(ent:GetDistance(pi) or 0), timers = (cfg.pet_recasts ~= false) and PET.timers(pl) or {}, idx = pi };
         if PET.pet ~= d.name then PET.pet, PET.target, PET.tidx, PET.full, PET.born = d.name, nil, nil, {}, now; end   -- a new pet: start clean
         PET.last, PET.gone, PET.pv = d, nil, nil;
