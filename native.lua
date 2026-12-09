@@ -24,6 +24,13 @@ do
     local s = p;
     if data:sub(p - 6, p - 1) == '--[[\r\n' then s = p - 6; elseif data:sub(p - 5, p - 1) == '--[[\n' then s = p - 5; end
     local e = data:find('\0', s, true) or (#data + 1);
+    -- (VanaCore 2026-12-09 keeps its Windower layer right after this one, no end mark between them: the two read as one
+    --  were over LuaJIT's 200 locals - stop at the next layer's opening "--[[")
+    local nx = data:find('Compatibility layer: lets addons written for', p + #MARK, true);
+    if nx and nx < e then
+        local k = data:sub(nx - 8, nx - 1):find('--[[', 1, true);
+        e = k and (nx - 8 + k - 1) or nx;
+    end
     local source = data:sub(s, e - 1);
     if s == p then source = '--[[\n' .. source; end                 -- (its opening not found right before: the comment opened here)
     data = nil;
