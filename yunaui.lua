@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.76';
+addon.version = '1.1.77';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -5898,16 +5898,26 @@ function ALLY.keep(kx, ky)                                          -- (after en
         local x0 = tonumber(cfg[kx]) or 0;                           -- screen its RIGHT edge stays put, so a list by the screen's right edge
         if x0 + pw / 2 > W / 2 then                                  -- doesn't creep left
             cfg[kx] = math.floor(x0 + pw - sw);
+            do local wt_ = ALLY.want and ALLY.want[kx]; if wt_ then local d_ = cfg[kx] - x0; wt_.x, wt_.sx = wt_.x + d_, wt_.sx + d_; end end   -- (its place to go back to moves with it)
             WATCH.one = WATCH.one or {}; WATCH.one[kx] = 2;           -- (only this list goes to its place - asking every window, each time its width changed,
             if os.clock() - (WATCH.saved or 0) > 1 then WATCH.saved = os.clock(); save(); else WATCH.later = true; end   --  put back whatever was being dragged; and the
         end                                                          --  settings written to disk every time cost frames: at most once a second now)
     end
     local x, y = tonumber(cfg[kx]) or 0, tonumber(cfg[ky]) or 0;
-    local nx, ny = ALLY.inside(x, y, sw, sh);
+    ALLY.want = ALLY.want or {};                                     -- (pushed back on the screen - a zone, members joining made it taller for a
+    local wt = ALLY.want[kx];                                        --  moment: where you had it is kept, and it goes back there once it fits
+    if wt and (math.abs(x - wt.sx) > 1 or math.abs(y - wt.sy) > 1) then ALLY.want[kx], wt = nil, nil; end   --  again - it crept up and stayed, Totsuki; moved by you: your new place)
+    local tx, ty = x, y;
+    if wt then tx, ty = wt.x, wt.y; end
+    local nx, ny = ALLY.inside(tx, ty, sw, sh);
     if math.abs(nx - x) > 1 or math.abs(ny - y) > 1 then
+        if not wt then wt = { x = x, y = y }; ALLY.want[kx] = wt; end
         cfg[kx], cfg[ky] = nx, ny;
         WATCH.one = WATCH.one or {}; WATCH.one[kx] = 2;
         if os.clock() - (WATCH.saved or 0) > 1 then WATCH.saved = os.clock(); save(); else WATCH.later = true; end
+    end
+    if wt then
+        if math.abs(nx - wt.x) <= 1 and math.abs(ny - wt.y) <= 1 then ALLY.want[kx] = nil; else wt.sx, wt.sy = nx, ny; end
     end
 end
 -- The cards' looks (PARTY > CARDS), for your party (Spine) and the alliances:
