@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.77';
+addon.version = '1.1.78';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -6764,13 +6764,21 @@ function ALLY.vback(dl, m, i, x1, tip, ny, ch, sc, v, party, live, k, ta, tgt, l
     local jy1, jy2 = y1 + ji, y2 - ji;
     local jbox = { { jx - lean(jy1) - 3 * sc, jy1 }, { tip - lean(jy1) - 3 * sc, jy1 }, { tip - lean(jy2) - 3 * sc, jy2 }, { jx - lean(jy2) - 3 * sc, jy2 } };
     if k > 0.3 then
-        ALLY.poly(dl, jbox, U4(tc[1][1], tc[1][2], tc[1][3], 0.95 * v * dim));
-        if ta > 0 then
-            local job = m.tagtext or JOBS[m.job or 0] or '?';
+        local fl_ = C.lot_flip(m, i);                                -- (PARTY > TREASURE POOL: the box turns over to show the lot, as the
+        local jf, jk, jt_, ja = tc[1], tc[2], nil, ta;               --  front's tag does - Nyhirah: turned cards never showed it)
+        if fl_ then
+            local cx_ = 0; for _, q in ipairs(jbox) do cx_ = cx_ + q[1] / 4; end
+            for _, q in ipairs(jbox) do q[1] = cx_ + (q[1] - cx_) * fl_.w; end
+            ja = ta * math.max(0, (fl_.w - 0.35) / 0.65);
+            if fl_.back then jf, jk, jt_ = fl_.fill, fl_.ink, fl_.text; end
+        end
+        ALLY.poly(dl, jbox, U4(jf[1], jf[2], jf[3], 0.95 * v * dim));
+        if ja > 0.01 then
+            local job = jt_ or m.tagtext or JOBS[m.job or 0] or '?';
             imgui.SetWindowFontScale(fs0 * 0.56);                    -- (small, across)
             local jtw, jth = imgui.CalcTextSize(job);
             jtw, jth = tonumber(jtw) or 16, tonumber(jth) or 8;
-            DL.T(dl, jx + (jw - jtw) / 2 - lean(ny) - 3 * sc, ny - jth / 2, U4(tc[2][1], tc[2][2], tc[2][3], v * ta), job);
+            DL.T(dl, jx + (jw - jtw) / 2 - lean(ny) - 3 * sc, ny - jth / 2, U4(jk[1], jk[2], jk[3], v * ja), job);
             imgui.SetWindowFontScale(fs0);
         end
         if live then
