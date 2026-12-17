@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.78';
+addon.version = '1.1.79';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -1032,7 +1032,7 @@ local function section(text)
     if C.CARDS then                                                  -- (on a card: its name small and grey, as a card's title)
         local pushed = push_font(fonts.chat or fonts.main, 13.5 * ps);
         local lh = imgui.GetTextLineHeight();
-        spaced(dl, x0, y0, text:upper(), U4(1, 1, 1, 0.72), 1.2 * ps);
+        spaced(dl, x0, y0, text:upper(), (C.XM and C.XM.tint) and U4(1.0, 0.84, 0.52, 0.85) or U4(1, 1, 1, 0.72), 1.2 * ps);   -- (CHRISTMAS: card titles in gold)
         if pushed then imgui.PopFont(); end
         imgui.Dummy({ ROW_W, lh + 2 * ps });
         return;
@@ -1051,7 +1051,7 @@ function C.scase(name)                                               -- ('EXPORT
     for _, w in ipairs({ 'ui', 'hp', 'mp', 'tp', 'ws', 'pdf', 'rng', 'exp' }) do
         t = t:gsub('%f[%w]' .. w .. '%f[%W]', w:upper());
     end
-    return (t:gsub('Yunaui', 'YunaUI'):gsub('yunaui', 'YunaUI'):gsub('ko%-fi', 'Ko-fi'));
+    return (t:gsub('Yunaui', 'YunaUI'):gsub('yunaui', 'YunaUI'):gsub('ko%-fi', 'Ko-fi'):gsub('%f[%w]yuna%f[%W]', 'Yuna'));
 end
 local function accent_button(label, size, quiet, small)
     local ps = C.ps;
@@ -9386,7 +9386,7 @@ end
 C.HB = { x = nil, y = nil, hp = nil, mp = nil, tp = nil, segs = 0, flash = -9 };
 function C.head_where()                                             -- (where your bars are: 'fixed', 'head' or 'both' - Hex link its own, Vex its own choice)
     if cfg.target_fx ~= 'link' then return cfg.vex_head or 'fixed'; end
-    return cfg.head_bars or 'fixed';
+    return cfg.hex_head or 'head';                                   -- (Hex link: over your head unless BARS > Where says otherwise)
 end
 function C.head_bars_on()                                           -- (over your head: Hex link always; Vex when BARS > Where says so)
     local w = C.head_where();
@@ -14036,6 +14036,10 @@ local function draw_chat(n)
                 C.soft_ground(dl, x, gy, w, (y + h) - gy, math.min(1, C.amb_alpha(imgui.GetIO().DeltaTime) + 0.15 * pulse + 0.30 * st.hv), sl_, sr_);
             end
         end
+        if n == 1 and not big and C.xm_on and C.xm_on() then        -- (CHRISTMAS: faint out-of-focus baubles drifting up in the chat's glass)
+            local p_ = C.CPAN and C.CPAN[1];
+            if p_ and (os.clock() - p_[5]) < 0.2 then pcall(C.xm_bokeh, dl, p_[1], p_[2], p_[3], p_[4]); end
+        end
         if big then                                                  -- the pad's big chat: a panel like the game's full log
             DL.RF(dl, x, y, x + w, y + h, U4(0.055, 0.045, 0.08, 0.92), 10, C.rall);   -- (the chat's own panel, rounded; no edge, no corners)
             pcall(C.big_help, dl, x + w - 12, y + 10);               -- (a small HELP at the top right: the buttons guide on hover)
@@ -14268,7 +14272,12 @@ local function draw_chat(n)
                 if on then
                     local tw_ = imgui.CalcTextSize(label);
                     local uc = YUI_HEX and (C.GOLDH or col) or col;     -- (Hex link: the chosen tab underlined in gold)
+                    if C.xm_on and C.xm_on() then                    -- (CHRISTMAS: festive red, a fine gold line under it)
+                        DL.L(dl, bx + 8, ty_ + lh - 1, bx + 8 + tw_, ty_ + lh - 1, U4(0.86, 0.18, 0.23, 0.95 * thv), 2);
+                        DL.L(dl, bx + 8, ty_ + lh + 1, bx + 8 + tw_, ty_ + lh + 1, U4(1.0, 0.82, 0.45, 0.75 * thv), 1);
+                    else
                     DL.L(dl, bx + 8, ty_ + lh - 1, bx + 8 + tw_, ty_ + lh - 1, U4(uc[1], uc[2], uc[3], 0.8 * thv), YUI_HEX and 1.4 or 1);
+                    end
                 end
                 if unread[ci] then                                   -- new messages on this tab
                     DL.CF(dl, bx + bw2 - 3, by + 3, 3, U4(col[1], col[2], col[3], thv), 10);
@@ -18532,13 +18541,15 @@ function PANEL.rail(dl, x, y, bottom)                                -- the tabs
     local by = y + 9 * ps;
     local br = 0.5 + 0.5 * math.sin(os.clock() * 1.6);
     for k = 3, 1, -1 do DL.R(dl, cx - bs / 2 - k, by - k, cx + bs / 2 + k, by + bs + k, U4(A[1], A[2], A[3], (0.05 + 0.07 * br) * (4 - k) / 3), 9 * ps + k, C.rall, 2); end
-    DL.RF(dl, cx - bs / 2, by, cx + bs / 2, by + bs, U4(A[1], A[2], A[3], 0.95), 9 * ps);
+    if C.XM and C.XM.tint then DL.RF(dl, cx - bs / 2, by, cx + bs / 2, by + bs, U4(0.09, 0.36, 0.21, 1), 9 * ps);   -- (CHRISTMAS: a pine green badge, gold letters)
+    else DL.RF(dl, cx - bs / 2, by, cx + bs / 2, by + bs, U4(A[1], A[2], A[3], 0.95), 9 * ps); end
     do
         local pushed = push_font(fonts.chat or fonts.main, 14 * ps);
         local tw, th = imgui.CalcTextSize('YUI');
-        DL.T(dl, cx - tw / 2, by + (bs - th) / 2, U4(0.12, 0.05, 0.09, 1), 'YUI');
+        DL.T(dl, cx - tw / 2, by + (bs - th) / 2, (C.xm_on and C.xm_on()) and U4(1.0, 0.90, 0.66, 1) or U4(0.12, 0.05, 0.09, 1), 'YUI');
         if pushed then imgui.PopFont(); end
     end
+    if C.xm_on and C.xm_on() then pcall(C.xm_holly, dl, cx + bs / 2 - 4 * ps, by + 1 * ps, 12 * ps); end   -- (CHRISTMAS: holly on the badge)
     local top, foot = by + bs + 14 * ps, bottom - 44 * ps;           -- (the icons between the badge and the heart)
     local d = math.floor(34 * ps);
     local step = math.min(d + 8 * ps, (foot - top) / #TABS);
@@ -18571,10 +18582,12 @@ function PANEL.rail(dl, x, y, bottom)                                -- the tabs
         local over = math.abs(mx - hx) < hs * 0.7 and math.abs(my - hy) < hs * 0.7;
         local beat = 1 + 0.08 * math.max(0, math.sin(os.clock() * 3.2)) ^ 8;
         local q = hs * beat / 2;
-        image(dl, C.tex_at('panel/heart.png', hs), hx - q, hy - q, hx + q, hy + q, over and { 1, 0.55, 0.80, 1 } or { 1, 1, 1, 0.60 });
+        local xm_ = C.xm_on and C.xm_on();
+        if xm_ then pcall(C.xm_gift, dl, hx, hy + 1 * ps, hs * beat * 1.25, over);   -- (CHRISTMAS: a present where the heart is)
+        else image(dl, C.tex_at('panel/heart.png', hs), hx - q, hy - q, hx + q, hy + q, over and { 1, 0.55, 0.80, 1 } or { 1, 1, 1, 0.60 }); end
         imgui.SetCursorScreenPos({ hx - hs * 0.7, hy - hs * 0.7 });
         if imgui.InvisibleButton('##yui_kofi', { hs * 1.4, hs * 1.4 }) then pcall(function() ashita.misc.open_url(PANEL.KOFI); end); end
-        if over then YUI_TIP("Thank you for using YunaUI!\nYunaUI is free. If you'd like to support the project,\nclick the heart to open my Ko-fi: ko-fi.com/yunasxi"); end
+        if over then YUI_TIP(xm_ and "Merry Christmas from Yuna!\nA little gift for the one who makes YunaUI?\nClick the present to open my Ko-fi: ko-fi.com/yunasxi" or "Thank you for using YunaUI!\nYunaUI is free. If you'd like to support the project,\nclick the heart to open my Ko-fi: ko-fi.com/yunasxi"); end
     end
 end
 function PANEL.pill(dl, x1, y1, x2, y2, hov)                         -- (a glass pill on the top bar)
@@ -18859,7 +18872,7 @@ function PANEL.heading(dl, x, y, w, tab)                             -- the tab'
     DL.T(dl, x + (1 - u) * 14 * ps + 0.6 * ps, y, U4(1, 1, 1, 0.2 + 0.8 * u), nm);   -- (drawn twice, a hair apart: bolder)
     if pushed then imgui.PopFont(); else imgui.SetWindowFontScale(C.wfs); end
     imgui.SetWindowFontScale(C.wfs * 0.80);
-    local sub = ((C.find_q() ~= '') and JP.t('Settings that match "' .. C.find_q() .. '"') or JP.t(PANEL.SUB[tab] or '')) .. ' - v' .. tostring(addon.version);   -- [JP]
+    local sub = ((C.find_q() ~= '') and JP.t('Settings that match "' .. C.find_q() .. '"') or JP.t(PANEL.SUB[tab] or '')) .. ' - v' .. tostring(addon.version) .. ((C.xm_on and C.xm_on()) and '  -  Merry Christmas' or '');   -- [JP]
     local _, sh = imgui.CalcTextSize(sub);
     DL.T(dl, x + 1 * ps, y + th + 1 * ps, U4(1, 1, 1, 0.55), sub);
     imgui.SetWindowFontScale(C.wfs);
@@ -19263,6 +19276,7 @@ local function draw_window()
         JP.panel_wfs(C, pf, cfg);   -- [JP]
         local wx, wy = imgui.GetWindowPos();
         PANEL.frame(dl, wx, wy, WIN_W, WIN_H, SW);
+        if C.xm_on and C.xm_on() then pcall(C.xm_panel, dl, wx, wy, WIN_W); end   -- (CHRISTMAS: a gold shimmer along its top)
         if (ui.tab or 1) > #TABS then ui.tab = 1; end                -- (the old HEX LINK tab's number)
         PANEL.rail(dl, wx + 20 * ps, wy + 20 * ps, wy + WIN_H - 20 * ps);   -- the tabs: icons down the left
         local tab = ui.tab or 1;
@@ -19396,6 +19410,12 @@ local function draw_window()
                     end
                     hint((JP.fmt and JP.fmt('You have %s. UPDATE downloads only the files that changed, checks them, keeps the old ones, then reloads YunaUI - your settings and layout stay as they are.', addon.version)) or ('You have ' .. tostring(addon.version) .. '. UPDATE downloads only the files that changed, checks them, keeps the old ones, then reloads YunaUI - your settings and layout stay as they are.'));   -- [JP]
                 end
+            end
+            if C.xm_season and C.xm_season() then
+                section('CHRISTMAS');
+                if cfg.xmas == nil then cfg.xmas = true; end
+                row_switch('##yui_xmas', 'Christmas look', 'xmas', 'On (until 2 January 2027): this panel and the minimap\'s frame dressed for Christmas, and a countdown with fireworks on New Year\'s Eve. Off: the normal look.');
+                hint('/yui xmas shows the Christmas card again.');
             end
             section('AFK SCREEN');                                   -- (the game dimmed while you're away: the time, your tells and invites)
             if cfg.afk_auto == nil then cfg.afk_auto = true; end
@@ -19649,6 +19669,8 @@ local function draw_window()
                 row_pick('##yui_vxhd', 'Where', 'vex_head', { { 'fixed', 'In their place' }, { 'head', 'Over your head' }, { 'both', 'Both' } });   -- (Vex: your bars in their place, over your head as a glass plate, or both)
             else                                                     -- (the gold mode: its HP bars gold, or Void red)
                 row_pick('##yui_hexhpc', 'HP bar colour', 'hex_hp_color', { { 'gold', 'Gold' }, { 'red', 'Void red' } }, nil, function() pcall(C.apply_hp); save(); end);
+                if cfg.hex_head == nil then cfg.hex_head = 'head'; end
+                row_pick('##yui_hxhd', 'Where', 'hex_head', { { 'head', 'Over your head' }, { 'fixed', 'In their place' }, { 'both', 'Both' } });   -- (Hex link: over your head, as their own bars you place, or both)
             end
             if C.head_bars_on() then
                 hint(YUI_HEX and 'Over your head: thin HP and MP bars, the TP as a slim bar (gold when a weapon skill is ready) and the numbers beside them.' or 'Over your head: HP and MP bars, the TP as a short gold bar under them (marked at 1000 and 2000) and the numbers beside them.');
@@ -20545,6 +20567,13 @@ function C.afk_tell(mode, raw)                                       -- (text_in
     if not who then who, words = s:match('^%s*([%w_]+)%s*:%s*(.*)$'); end
     C.afk_alert('tell', who or 'Tell', words or s);
 end
+function C.xm_afk_corners(fg, W, H, f, k)                           -- (pine branches, gold and red baubles, berries: the top left corner)
+    local t = tex('xmas/afk_corner.png');
+    if not t then return; end
+    local w, h = 1000 * 0.85 * k, 680 * 0.85 * k;
+    local col = U4(1, 1, 1, 0.95 * f);
+    DL.I(fg, t.ptr, 0, 0, w, h, 0, 0, 1, 1, col);
+end
 function C.afk_frame()
     local A = C.AFK;
     local now = os.clock();
@@ -20588,6 +20617,7 @@ function C.afk_frame()
             local muted = { 0.62, 0.59, 0.72 };
             local white = { 0.94, 0.92, 0.97 };
             DL.RF(fg, 0, 0, W, H, U4(0.035, 0.028, 0.05, 0.84 * f));               -- (the game, dimmed right down)
+            if C.xm_on and C.xm_on() then pcall(C.xm_afk_corners, fg, W, H, f, k); end   -- (the pine corners only: the floating pieces taken out)   -- (CHRISTMAS: things floating up behind the clock)
             local function txt(size, x, y, col, str, centre, gap)                    -- (YunaUI's font at that size, a dark edge)
                 local pushed = sized('chat', size);
                 local w_ = gap and spaced_w(str, gap) or (tonumber((imgui.CalcTextSize(str))) or 0);
@@ -20604,7 +20634,7 @@ function C.afk_frame()
                 return w_, h_;
             end
             local m = 40 * k;
-            txt(15 * k, m, m, c(muted), 'YUNA UI', false, 3 * k);
+            if not (C.xm_on and C.xm_on()) then txt(15 * k, m, m, c(muted), 'YUNA UI', false, 3 * k); end   -- (CHRISTMAS: the pine corner there instead)
             local away = math.floor(now - (A.t0 or now));
             local aw = (away >= 3600) and ((JP.fmt and JP.fmt('AWAY  %d:%02d:%02d', math.floor(away / 3600), math.floor(away / 60) % 60, away % 60)) or string.format('AWAY  %d:%02d:%02d', math.floor(away / 3600), math.floor(away / 60) % 60, away % 60))   -- [JP]
                 or ((JP.fmt and JP.fmt('AWAY  %d:%02d', math.floor(away / 60), away % 60)) or string.format('AWAY  %d:%02d', math.floor(away / 60), away % 60));   -- [JP]
@@ -20642,6 +20672,7 @@ function C.afk_frame()
                 ny = ny + h3 + 8 * k;
             end
             txt(13 * k, cx, ny, c(muted, 0.75), aw, true, 3 * k);         -- (how long you've been away)
+            if C.xm_on and C.xm_on() then txt(13 * k, cx, ny + 30 * k, c({ 1.0, 0.80, 0.44 }, 0.9), 'MERRY CHRISTMAS', true, 5 * k); end   -- (CHRISTMAS: one quiet gold line)
             -- the cards: newest first, up to six, in rows of three
             local n = #A.alerts;
             local cw, chh, gap = 250 * k, 66 * k, 12 * k;
@@ -20850,6 +20881,294 @@ function C.ty_frame()
     imgui.End();
     imgui.PopStyleVar(3);
     imgui.PopStyleColor(2);
+end
+-- CHRISTMAS (until 2 January 2027, then it switches itself off for good): the /yui panel dressed (red, gold and pine
+-- green, holly, a gift for the heart, a gold shimmer), holly and a shimmer on the minimap's frame, a playful Christmas card once per character (its gift button opens
+-- Ko-fi), and on New Year's Eve a countdown to midnight, then fireworks. GENERAL > CHRISTMAS turns the look off;
+-- /yui xmas [card|newyear|off|on].
+C.XM = { flakes = nil, fw = {}, fwt = 0, fake = nil };
+function C.xm_season()                                               -- (1 December 2026 to the end of 2 January 2027, the PC's own clock)
+    local d = os.date('*t');
+    if d.year == 2026 and d.month == 12 then return true; end
+    return d.year == 2027 and d.month == 1 and d.day <= 2;
+end
+function C.xm_on() return C.xm_season() and cfg.xmas ~= false; end
+function C.xm_holly(dl, x, y, s)                                     -- (a small holly sprig: two dark glossy leaves, three red berries)
+    local function leaf(cx, cy, dx, dy)
+        local nx, ny = -dy, dx;
+        local p = {};
+        for k = 0, 12 do
+            local u = k / 12;
+            local wv = math.sin(u * math.pi) * (0.34 + 0.06 * math.cos(u * math.pi * 6));
+            p[#p + 1] = { cx + dx * u + nx * wv, cy + dy * u + ny * wv };
+        end
+        for k = 11, 1, -1 do
+            local u = k / 12;
+            local wv = math.sin(u * math.pi) * (0.34 + 0.06 * math.cos(u * math.pi * 6));
+            p[#p + 1] = { cx + dx * u - nx * wv, cy + dy * u - ny * wv };
+        end
+        pcall(function() dl:AddConvexPolyFilled(p, U4(0.07, 0.30, 0.17, 1)); end);
+        DL.L(dl, cx, cy, cx + dx * 0.9, cy + dy * 0.9, U4(0.30, 0.62, 0.40, 0.8), 1);
+    end
+    leaf(x, y, -s * 1.1, -s * 0.45);
+    leaf(x, y, s * 1.1, -s * 0.45);
+    for _, b in ipairs({ { -0.22, 0.05 }, { 0.24, 0.08 }, { 0.0, 0.34 } }) do
+        local bx, by, br = x + b[1] * s, y + b[2] * s, s * 0.26;
+        DL.CF(dl, bx, by, br, U4(0.62, 0.06, 0.10, 1), 12);
+        DL.CF(dl, bx - br * 0.15, by - br * 0.15, br * 0.7, U4(0.84, 0.14, 0.18, 1), 12);
+        DL.CF(dl, bx - br * 0.38, by - br * 0.38, br * 0.22, U4(1, 1, 1, 0.8), 6);
+    end
+end
+function C.xm_mapframe(dl, lft, top, rgt, cut, s)                  -- (the minimap's frame at Christmas: holly on its top right corner, a slow gold shimmer along its top)
+    C.xm_holly(dl, rgt - cut * 0.42, top + cut * 0.42, 11 * s);
+    C.xm_shine(dl, lft + cut, rgt - cut, top, s, 0.5);
+end
+function C.xm_shine(dl, x0, x1, top, s, off)                         -- (a slow gold shimmer sliding along an edge, then resting)
+    local u = (os.clock() * 0.10 + off) % 1.5;
+    if u > 1 then return; end
+    local cx, hw = x0 + (x1 - x0) * u, 55 * s;
+    for k = 0, 6 do
+        local f = k / 6;
+        DL.L(dl, math.max(x0, cx - hw * (1 - f * 0.8)), top, math.min(x1, cx + hw * (1 - f * 0.8)), top, U4(1.0, 0.90, 0.62, (1 - f) * 0.20), 1.4);
+    end
+    DL.L(dl, math.max(x0, cx - hw * 0.2), top, math.min(x1, cx + hw * 0.2), top, U4(1, 0.97, 0.85, 0.75), 1.3);
+end
+-- CHRISTMAS in the chat: a few soft, out-of-focus glass baubles (images/xmas/bokeh.png) - gold, red and pine green - drifting
+-- slowly up behind the words, swaying a little; barely there, so they never get in the way of reading
+function C.xm_bokeh(dl, x1, y1, x2, y2)
+    local w, h = x2 - x1, y2 - y1;
+    if w < 120 or h < 40 then return; end
+    local t = tex('xmas/bokeh.png');
+    if not t then return; end
+    local B = C.XM.bokeh;
+    local function new(b, first)
+        local cols = { { 1.0, 0.78, 0.38 }, { 0.95, 0.22, 0.28 }, { 0.30, 0.80, 0.50 }, { 1.0, 0.86, 0.55 } };
+        b.c = cols[math.random(#cols)];
+        b.u = math.random();                                         -- (across the chat, 0 to 1)
+        b.v = first and math.random() or 1.15;                       -- (up it: 1 the bottom, 0 the top)
+        b.r = 0.35 + math.random() * 0.65;                           -- (its size, 0 to 1)
+        b.ph, b.sw = math.random() * 6.28, 0.3 + math.random() * 0.4;
+        return b;
+    end
+    if not B then B = {}; for i = 1, 9 do B[i] = new({}, true); end C.XM.bokeh = B; end
+    local dt = math.min(0.05, tonumber(imgui.GetIO().DeltaTime) or 0.016);
+    local now = os.clock();
+    local ps = C.ps or 1;
+    pcall(function() dl:PushClipRect({ x1, y1 }, { x2, y2 }, true); end);
+    for _, b in ipairs(B) do
+        local rad = (10 + 22 * b.r) * ps;
+        b.v = b.v - dt * (6 + 8 * b.r) * ps / h;                     -- (a few pixels a second: the big, near ones a little faster)
+        if b.v < -0.2 then new(b, false); end
+        local cx = x1 + w * b.u + math.sin(now * b.sw + b.ph) * 10 * ps;
+        local cy = y1 + h * b.v;
+        local ed = math.max(0, math.min(1, b.v / 0.25, (1.1 - b.v) / 0.25));   -- (fading in at the bottom, out at the top)
+        local al = (0.07 + 0.06 * (1 - b.r)) * ed;                   -- (faint; the big ones fainter still)
+        if al > 0.003 then
+            DL.I(dl, t.ptr, cx - rad, cy - rad, cx + rad, cy + rad, 0, 0, 1, 1, U4(b.c[1], b.c[2], b.c[3], al));
+        end
+    end
+    pcall(function() dl:PopClipRect(); end);
+end
+function C.xm_gift(dl, x, y, s, hov)                                 -- (a wrapped present: deep red, a gold ribbon and bow)
+    local a = hov and 1 or 0.85;
+    local w, h = s, s * 0.78;
+    local x1, y1 = x - w / 2, y - h / 2 + s * 0.12;
+    DL.RF(dl, x1, y1, x1 + w, y1 + h, U4(0.52, 0.06, 0.10, a), 2);
+    DL.RF(dl, x1, y1, x1 + w, y1 + h * 0.45, U4(0.66, 0.09, 0.14, a), 2);
+    DL.RF(dl, x1 - s * 0.06, y1 - s * 0.10, x1 + w + s * 0.06, y1 + s * 0.12, U4(0.70, 0.10, 0.15, a), 2);   -- (the lid)
+    DL.RF(dl, x - s * 0.08, y1 - s * 0.10, x + s * 0.08, y1 + h, U4(0.95, 0.78, 0.40, a), 0);
+    DL.RF(dl, x1 - s * 0.06, y1 + s * 0.30, x1 + w + s * 0.06, y1 + s * 0.42, U4(0.95, 0.78, 0.40, a), 0);
+    DL.C(dl, x - s * 0.17, y1 - s * 0.24, s * 0.15, U4(1.0, 0.86, 0.50, a), 12, 1.6);
+    DL.C(dl, x + s * 0.17, y1 - s * 0.24, s * 0.15, U4(1.0, 0.86, 0.50, a), 12, 1.6);
+    DL.CF(dl, x, y1 - s * 0.12, s * 0.07, U4(1.0, 0.90, 0.60, a), 8);
+end
+function C.xm_panel(dl, wx, wy, W)                                   -- (/yui at Christmas: a slow gold shimmer along the panel's top edge)
+    local ps = C.ps or 1;
+    local x0, x1, y = wx + 5 + 22 * ps, wx + W - 5 - 22 * ps, wy + 5.5;
+    for k = 1, 8 do DL.CF(dl, wx + W - 160 * ps, wy + 150 * ps, 150 * ps * k / 8, U4(0.80, 0.12, 0.16, 0.010), 48); end   -- (a warm red light, and a pine green one)
+    for k = 1, 8 do DL.CF(dl, wx + 240 * ps, wy + 560 * ps, 130 * ps * k / 8, U4(0.10, 0.48, 0.26, 0.010), 48); end
+    local span = x1 - x0;
+    local u = (os.clock() * 0.12) % 1.4;
+    if u > 1 then return; end
+    local cx, hw = x0 + span * u, 70 * ps;
+    for k = 0, 7 do
+        local f = k / 7;
+        local a = (1 - f) * 0.55;
+        DL.L(dl, math.max(x0, cx - hw * (1 - f * 0.8)), y, math.min(x1, cx + hw * (1 - f * 0.8)), y, U4(1.0, 0.88, 0.58, a * 0.35), 1.4);
+    end
+    DL.L(dl, math.max(x0, cx - hw * 0.25), y, math.min(x1, cx + hw * 0.25), y, U4(1, 0.96, 0.82, 0.8), 1.4);
+end
+function C.xm_tint()                                                 -- (/yui at Christmas: the panel's colour a deep festive red while it's drawn - its
+    local sv = {};                                                   --  switches, sliders, badge, picked card, Edit mode; put back after, so nothing else changes)
+    for k = 1, 3 do sv[k], sv[k + 3], sv[k + 6] = NEON[k], NEON2[k], C.acc[k]; end
+    local R1, R2 = { 0.62, 0.08, 0.13 }, { 0.86, 0.18, 0.23 };
+    for k = 1, 3 do NEON[k], NEON2[k], C.acc[k] = R1[k], R2[k], R2[k]; end
+    C.XM.tint = true;
+    return sv;
+end
+function C.xm_untint(sv)
+    for k = 1, 3 do NEON[k], NEON2[k], C.acc[k] = sv[k], sv[k + 3], sv[k + 6]; end
+    C.XM.tint = nil;
+end
+function C.xm_now()                                                  -- (the time: /yui xmas newyear runs it as if it were 30 s to midnight)
+    local now = os.time();
+    if C.XM.fake then now = now + C.XM.fake; end
+    return now;
+end
+function C.xm_newyear()                                              -- (31 December from 18:00: a countdown at the top; then fireworks for 90 s)
+    local now = C.xm_now();
+    local d = os.date('*t', now);
+    local SW, SH = C.screen();
+    if not SW then return; end
+    local fg; pcall(function() fg = imgui.GetForegroundDrawList(); end);
+    if not fg then return; end
+    local ps = C.ps or 1;
+    local mid = os.time({ year = (d.month == 12) and (d.year + 1) or d.year, month = 1, day = 1, hour = 0, min = 0, sec = 0 });
+    local left = mid - now;
+    local after = (d.month == 1 and d.day == 1) and (now - os.time({ year = d.year, month = 1, day = 1, hour = 0, min = 0, sec = 0 })) or nil;
+    local str;
+    if d.month == 12 and d.day == 31 and d.hour >= 18 and left > 0 then
+        str = string.format('NEW YEAR IN  %02d:%02d:%02d', math.floor(left / 3600), math.floor(left % 3600 / 60), left % 60);
+    elseif after and after < 90 then
+        str = 'HAPPY NEW YEAR ' .. d.year .. '!';
+        C.xm_fireworks(fg, SW, SH, ps);
+    else return; end
+    imgui.SetNextWindowPos({ 0, 0 }, ImGuiCond_Always);               -- (its own invisible window: the text measured and drawn in YunaUI's font -
+    imgui.SetNextWindowSize({ 8, 8 }, ImGuiCond_Always);               --  outside any window ImGui made a stray "Debug" window)
+    if imgui.Begin('##yui_xmny', { true }, bit.bor(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoBackground, ImGuiWindowFlags_NoInputs, ImGuiWindowFlags_NoSavedSettings, ImGuiWindowFlags_NoFocusOnAppearing, ImGuiWindowFlags_NoNav, ImGuiWindowFlags_NoScrollbar)) then
+        local pushed = sized('chat', 18 * ps);
+        local tw, th = imgui.CalcTextSize(str);
+        tw, th = tonumber(tw) or 100, tonumber(th) or 16;
+        local x, y = SW / 2 - tw / 2, 14 * ps;
+        DL.RF(fg, x - 16 * ps, y - 7 * ps, x + tw + 16 * ps, y + th + 7 * ps, U4(0.06, 0.05, 0.08, 0.86), 9 * ps);
+        DL.R(fg, x - 16 * ps, y - 7 * ps, x + tw + 16 * ps, y + th + 7 * ps, U4(PANEL.GOLD[1], PANEL.GOLD[2], PANEL.GOLD[3], 0.7), 9 * ps, C.rall, 1);
+        text(fg, x, y, str, { 1.0, 0.86, 0.52, 1 });
+        unsized(pushed);
+    end
+    imgui.End();
+end
+function C.xm_fireworks(fg, SW, SH, ps)                              -- (a burst every ~0.7 s, high on the screen, sparks falling and fading)
+    local X = C.XM;
+    local t = os.clock();
+    local dt = math.min(0.05, imgui.GetIO().DeltaTime or 0.016);
+    if t - X.fwt > 0.55 then
+        X.fwt = t;
+        local COL = { { 1.0, 0.82, 0.36 }, { 1.0, 0.40, 0.42 }, { 0.46, 0.86, 1.0 }, { 0.70, 1.0, 0.56 }, { 0.92, 0.62, 1.0 } };
+        local c = COL[math.random(#COL)];
+        local cx, cy = SW * (0.15 + math.random() * 0.7), SH * (0.12 + math.random() * 0.3);
+        for k = 1, 46 do
+            local a = (k / 46) * 6.283 + math.random() * 0.15;
+            local sp = (170 + math.random() * 90) * ps;
+            X.fw[#X.fw + 1] = { x = cx, y = cy, vx = math.cos(a) * sp, vy = math.sin(a) * sp, t0 = t, c = c };
+        end
+    end
+    local keep = {};
+    for _, s in ipairs(X.fw) do
+        local age = t - s.t0;
+        if age < 1.9 then
+            s.vy = s.vy + 60 * ps * dt;
+            s.vx, s.vy = s.vx * 0.985, s.vy * 0.985;
+            s.x, s.y = s.x + s.vx * dt, s.y + s.vy * dt;
+            local a = 1 - age / 1.9;
+            fg:AddCircleFilled({ s.x, s.y }, 6 * ps, U4(s.c[1], s.c[2], s.c[3], 0.18 * a), 10);
+            fg:AddCircleFilled({ s.x, s.y }, 3 * ps, U4(s.c[1], s.c[2], s.c[3], a), 8);
+            keep[#keep + 1] = s;
+        end
+    end
+    X.fw = keep;
+end
+function C.xm_card()                                                 -- (once per character, a calm moment after the thank-you card)
+    if cfg.xmas_card_v1 == true and not C.XM.force then return; end
+    if cfg.thanks_v1 ~= true and not C.XM.force then return; end
+    if (C.MD and C.MD.on) or (EDIT and (EDIT.on or (EDIT.G and EDIT.G.on))) or YUI_PRES or (C.AFK and C.AFK.on) then return; end
+    if C.UPD and C.UPD.state and C.UPD.state ~= 'idle' and C.UPD.state ~= 'checking' then return; end
+    local st_ = 0;
+    pcall(function()
+        local mm = AshitaCore:GetMemoryManager();
+        st_ = tonumber(mm:GetEntity():GetStatus(mm:GetParty():GetMemberTargetIndex(0) or 0)) or 0;
+    end);
+    if st_ == 1 and not C.XM.force then C.XM.t0 = os.clock(); return; end
+    C.XM.t0 = C.XM.t0 or os.clock();
+    if os.clock() - C.XM.t0 < 25 and not C.XM.force then return; end
+    local function done_() cfg.xmas_card_v1, C.XM.force = true, nil; pcall(save); end
+    local ps = C.ps or 1;
+    local SW, SH = C.screen();
+    local PW = math.max(430, 470 * ps);
+    imgui.SetNextWindowPos({ SW / 2 - PW / 2, SH * 0.16 }, ImGuiCond_Appearing);
+    imgui.SetNextWindowSize({ PW, 0 }, ImGuiCond_Always);
+    imgui.PushStyleColor(ImGuiCol_WindowBg, { 0.07, 0.05, 0.06, 0.96 });
+    imgui.PushStyleColor(ImGuiCol_Border, { PANEL.GOLD[1], PANEL.GOLD[2], PANEL.GOLD[3], 0.6 });
+    imgui.PushStyleVar(ImGuiStyleVar_WindowRounding, 10 * ps);
+    imgui.PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * ps);
+    imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 18 * ps, 16 * ps });
+    if imgui.Begin('##yui_xmas', { true }, bit.bor(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoCollapse, ImGuiWindowFlags_NoSavedSettings, ImGuiWindowFlags_NoFocusOnAppearing)) then
+        local dl = imgui.GetWindowDrawList();
+        local pushed = sized('chat', 16 * ps);
+        local x, y = imgui.GetCursorScreenPos();
+        spaced(dl, x, y, 'MERRY CHRISTMAS!', U4(1.0, 0.84, 0.46, 1), 2 * ps);
+        imgui.Dummy({ 10, imgui.GetTextLineHeight() + 4 * ps });
+        unsized(pushed);
+        local pb_ = sized('chat', 14 * ps);
+        imgui.PushTextWrapPos(imgui.GetCursorPosX() + PW - 36 * ps);
+        local GREY, WHITE = { 0.66, 0.62, 0.66, 1 }, { 0.94, 0.92, 0.94, 1 };
+        local GOLD_ = { 1.0, 0.82, 0.46, 1 };
+        imgui.TextColored(GOLD_, "A message from the workshop");
+        imgui.Dummy({ 4, 4 * ps });
+        imgui.TextColored(WHITE, "Ho ho ho! Yuna here, reporting live from the workshop, where the elves have been replaced by one very tired dev and a worrying amount of coffee.");
+        imgui.Dummy({ 4, 6 * ps });
+        imgui.TextColored(WHITE, "This year YunaUI grew two whole modes, a minimap that knows where you are, party lists that finally stay where you put them, and more bug fixes than I can count. (I tried. I lost count around the third party list.)");
+        imgui.Dummy({ 4, 6 * ps });
+        imgui.TextColored(WHITE, "I checked Santa's list twice. Good dev? Yes. Naughty? Only when a bug turned up in the middle of your boss fight. Sorry about that one.");
+        imgui.Dummy({ 4, 6 * ps });
+        imgui.TextColored(WHITE, "So this year, instead of milk and cookies, I left Santa a little gift button. Right down there. I'm not saying you have to press it. I'm just... pointing at it. Very subtly. With an arrow.");
+        imgui.Dummy({ 4, 30 * ps });
+        local bw = (imgui.GetContentRegionAvail() - 8 * ps) / 2;
+        local bx, by = imgui.GetCursorScreenPos();
+        if accent_button('A GIFT FOR YUNA##yui_xmg', { bw, 0 }) then
+            local ok_ = false;
+            pcall(function() ok_ = vana.system.open_url(PANEL.KOFI) and true or false; end);
+            if not ok_ then pcall(function() ashita.misc.open_url(PANEL.KOFI); ok_ = true; end); end
+            if not ok_ and imgui.SetClipboardText and pcall(imgui.SetClipboardText, PANEL.KOFI) then msg('Ko-fi link copied: paste it in your browser.'); end
+            msg('Thank you, you just made Christmas! Merry Christmas from Yuna.');
+            done_();
+        end
+        local _, bh = imgui.GetItemRectSize();
+        bh = tonumber(bh) or 24;
+        if imgui.IsItemHovered() then YUI_TIP('Opens ko-fi.com/yunasxi in your browser.'); end
+        do                                                           -- (a little present, and an arrow bobbing down at the button)
+            local gx, gy = bx + bw * 0.5, by - 4 * ps - 2 * math.abs(math.sin(os.clock() * 4)) * ps;
+            local s = 7 * ps;
+            DL.RF(dl, gx - s, gy - 2 * s, gx + s, gy, U4(0.86, 0.20, 0.24, 1), 2 * ps);
+            DL.RF(dl, gx - 1.5 * ps, gy - 2 * s, gx + 1.5 * ps, gy, U4(1.0, 0.84, 0.46, 1), 0);
+            DL.RF(dl, gx - s, gy - s - 1.5 * ps, gx + s, gy - s + 1.5 * ps, U4(1.0, 0.84, 0.46, 1), 0);
+            dl:AddCircle({ gx - 3 * ps, gy - 2 * s - 2 * ps }, 3 * ps, U4(1.0, 0.84, 0.46, 1), 10, 1.5);
+            dl:AddCircle({ gx + 3 * ps, gy - 2 * s - 2 * ps }, 3 * ps, U4(1.0, 0.84, 0.46, 1), 10, 1.5);
+            local ax = bx - 18 * ps - 4 * math.abs(math.sin(os.clock() * 5)) * ps;
+            local ay = by + bh / 2;
+            DL.TF(dl, ax + 12 * ps, ay, ax, ay - 7 * ps, ax, ay + 7 * ps, U4(1.0, 0.84, 0.46, 1));
+        end
+        imgui.SameLine(0, 8 * ps);
+        if accent_button('MAYBE NEXT YEAR##yui_xmc', { bw, 0 }, true) then done_(); end
+        imgui.Dummy({ 4, 8 * ps });
+        imgui.TextColored(GREY, "Only joking (mostly). YunaUI stays free for everyone, today and every day. Thank you for playing with it, and for every idea and bug report: you made this year.");
+        imgui.Dummy({ 4, 4 * ps });
+        imgui.TextColored(GREY, "May your drops be rare, your Treasure Pool kind, and your party list stay exactly where you left it.");
+        imgui.Dummy({ 4, 4 * ps });
+        imgui.TextColored(GOLD_, "Have a cosy holiday, see you in 2027!  - Yuna");
+        imgui.PopTextWrapPos();
+        unsized(pb_);
+    end
+    imgui.End();
+    imgui.PopStyleVar(3);
+    imgui.PopStyleColor(2);
+end
+function C.xm_frame()
+    if not C.xm_on() and not C.XM.force then return; end
+    if YUI_MAPCOVER then return; end
+    if C.xm_on() then
+        pcall(C.xm_newyear);
+    end
+    C.xm_card();
 end
 function C.mb_editor()                                               -- (the panel: Ctrl 3 - its name, its 6 lines, TEST / SAVE / CANCEL)
     local E = C.ME;
@@ -21476,6 +21795,11 @@ function C.outline(dl, x, y, w, h)
     DL.R(dl, x - 1, y - 1, x + w + 1, y + h + 1, U4(0, 0, 0, 0.92), h / 2 + 1, all, 1.5);   -- (touching the bar: no gap of background inside it)
 end
 YUI_BAR_OUTLINE = function(dl, x, y, w, h) pcall(C.outline, dl, x, y, w, h); end
+YUI_HEXBAR = function(dl, x, y, w, h, v, lag, c1, c2, key)          -- (equip.lua's own HP / MP / TP bars in Hex link: the Hex shape, as over your head)
+    if cfg.target_fx ~= 'link' then return false; end
+    local ok = pcall(C.hexbar, dl, x, y, w, h, v, lag, 0, { c1 = c2, c2 = c1, band = h + 1, live = true, lead = v });
+    return ok;
+end
 ----------------------------------------------------------------------------------------------------
 -- Minimap and big map (BARS > MINIMAP, /yui map): the game's own maps, redrawn dark in YunaUI's look (mapsimg\
 -- <zone>_<floor>.png, made from your installed maps), placed the way the game places them. Which map and floor: the
@@ -24628,6 +24952,7 @@ ashita.events.register('d3d_present', 'yui_present', function()
         if C.DD_T and os.clock() > C.DD_T then pcall(C.dd_report); end   -- (/yui dragdebug: its 15 seconds are over)
         do local oku_, eru_ = pcall(C.upd_frame); if not oku_ and YUI_ERRLOG then YUI_ERRLOG('update', eru_); end end
         do local okt_, ert_ = pcall(C.ty_frame); if not okt_ and YUI_ERRLOG then YUI_ERRLOG('thanks', ert_); end end   -- (the one-time thank-you card)
+        do local okx_, erx_ = pcall(C.xm_frame); if not okx_ and YUI_ERRLOG then YUI_ERRLOG('xmas', erx_); end end   -- (CHRISTMAS: snow, lights, the card, New Year - until 2 January 2027)
    -- (the in-game updater: its check and its card)
         -- each piece on its own: a problem in one (shown once in chat) never stops the others, the logo or the window
         if C.PROF then C.PROF_N = (C.PROF_N or 0) + 1; end           -- (/yui prof: frames counted)
@@ -24762,7 +25087,9 @@ ashita.events.register('d3d_present', 'yui_present', function()
         piece(draw_doll);
         piece(draw_gil);
         piece(draw_bag);
+        local xmt_ = C.xm_on and C.xm_on() and C.xm_tint();         -- (CHRISTMAS: the panel in red)
         piece(draw_window);
+        if xmt_ then C.xm_untint(xmt_); end
         piece(EDIT.draw);
         piece(EDIT.G.draw);                                          -- the first-time guide (/yui guide)
         piece(EDIT.G.splash);                                        -- and its send-off
@@ -25286,6 +25613,16 @@ ashita.events.register('command', 'yui_command', function(e)
         end
     elseif sub == 'fishdebug' then                                  -- [FISH] (/yui fishdebug: status and party_list hide, for the fishing gauge)
         pcall(C.fish_debug);
+    elseif sub == 'xmas' then                                        -- (/yui xmas [card|newyear|off|on])
+        local w_ = (args[3] or 'card'):lower();
+        if w_ == 'off' then cfg.xmas = false; pcall(save); msg('Christmas look off.');
+        elseif w_ == 'on' then cfg.xmas = true; pcall(save); msg('Christmas look on.');
+        elseif w_ == 'newyear' then
+            local d_ = os.date('*t');
+            C.XM.fake = os.time({ year = d_.year + ((d_.month == 12) and 1 or 0), month = 1, day = 1, hour = 0, min = 0, sec = 0 }) - 30 - os.time();
+            if d_.month == 1 and d_.day <= 2 then C.XM.fake = os.time({ year = d_.year, month = 1, day = 1, hour = 0, min = 0, sec = 0 }) - 30 - os.time(); end
+            msg('New Year preview: 30 seconds to midnight. /addon reload yunaui to end it.');
+        else C.XM.force, C.XM.t0 = true, nil; end
     elseif sub == 'thanks' then C.TY.force, C.TY.t0 = true, nil;                    -- (/yui thanks: the thank-you card again)
     elseif sub == 'afk' then pcall(C.afk_toggle);                                         -- (/yui afk: the AFK screen on or off)
     elseif sub == 'screen' then                                      -- (every screen size YunaUI is told, and the macro bar's place and size: for a player's
