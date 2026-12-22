@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.79';
+addon.version = '1.1.80';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -13678,6 +13678,31 @@ function C.scard_w()                                                 -- (its wid
     if C.sanc_on() and C.SCARD then return math.floor(C.SCARD[3] - C.SCARD[1] + 0.5); end
     return 0;
 end
+-- The chats' own place, kept: pushed onto the screen (the game telling a smaller size for a moment while you log in or zone, the
+-- side-by-side chats slid over to fit), the place you put each one is remembered in the settings (cfg.chat_want), and it goes
+-- back there once it fits again - pushed, it was saved as its new place and stayed there after logging back in (Integrity)
+function C.cw_push(p, x, y, w, h)
+    local W = type(cfg.chat_want) == 'table' and cfg.chat_want or {};
+    cfg.chat_want = W;
+    local ox, oy = tonumber(cfg[p .. 'x']) or 0, tonumber(cfg[p .. 'y']) or 0;
+    local ow, oh = tonumber(cfg[p .. 'w']) or 600, tonumber(cfg[p .. 'h']) or 260;
+    if not W[p] then W[p] = { x = ox, y = oy, w = ow, h = oh }; end
+    x, y, w, h = math.floor(x or ox), math.floor(y or oy), math.floor(w or ow), math.floor(h or oh);
+    cfg[p .. 'x'], cfg[p .. 'y'], cfg[p .. 'w'], cfg[p .. 'h'] = x, y, w, h;
+    local t = W[p];
+    t.sx, t.sy, t.sw, t.sh = x, y, w, h;                              -- (where it was pushed to: moved anywhere else - by you, a layout - your new place)
+end
+function C.cw_back(p)                                                -- (each frame, before the chat is placed: its own place put back, to be pushed again if
+    local W = cfg.chat_want;                                         --  it still doesn't fit)
+    local t = type(W) == 'table' and W[p] or nil;
+    if not t then return; end
+    local function d(a, b) return math.abs((tonumber(a) or 0) - (tonumber(b) or 0)) > 1; end
+    if t.sx == nil or d(cfg[p .. 'x'], t.sx) or d(cfg[p .. 'y'], t.sy) or d(cfg[p .. 'w'], t.sw) or d(cfg[p .. 'h'], t.sh) then
+        W[p] = nil;                                                  -- (it fitted last time, or you moved it: nothing to put back)
+        return;
+    end
+    cfg[p .. 'x'], cfg[p .. 'y'], cfg[p .. 'w'], cfg[p .. 'h'] = t.x, t.y, t.w, t.h;
+end
 function C.chat_chain()                                              -- (the chats joined side by side, left to right: the chat, the combat log anchored
     local t = { 1 };                                                 --  beside it, the third chat joined; nil when it's only one)
     if cfg.chat_split and cfg.chat_link and not cfg.chat_link_v then t[#t + 1] = 2; end
@@ -13694,7 +13719,7 @@ function C.chat_strip()                                              -- (the cha
         + ((cfg.chat_split and cfg.chat_link and not cfg.chat_link_v) and ((C.scard_w() > 0) and 200 or tw) or 0) + C.scard_w();
     if rest == 0 or cx + tw + rest <= W then return false; end
     if cx - rest >= 0 then return true; end
-    cfg.chat_x = math.floor(math.max(0, W - tw - rest));
+    C.cw_push('chat_', math.max(0, W - tw - rest));
     cw[1].relink = true;
     return false;
 end
@@ -13760,6 +13785,7 @@ local function draw_chat(n)
     end
     local p = (n == 1) and 'chat_' or ((n == 2) and 'chat2_' or 'chat3_');
     local st, log = cw[n], logs[(n == 3) and 1 or n];                -- (the third chat: the chat's lines it takes)
+    if not (st.grab and imgui.IsMouseDown(0)) then pcall(C.cw_back, p); end   -- (pushed onto the screen before: its own place first)
     if n == 3 and (tonumber(cfg.chat3_x) or -1) < 0 then              -- (first time: beside the chats, at their bottom - no room there: above the chat)
         local SW_ = C.screen();
         local r_ = (tonumber(cfg.chat_x) or 20) + (tonumber(cfg.chat_w) or 620);
@@ -13810,8 +13836,7 @@ local function draw_chat(n)
         local SW_, SH_ = C.screen();                                 --  was held on it - stuck, and could no longer be moved)
         if SW_ and SW_ > 200 and SH_ and SH_ > 200 then
             local mw, mh = math.floor(SW_ * 0.9), math.floor(SH_ * 0.8);
-            if w > mw then w = mw; cfg[p .. 'w'] = mw; end
-            if h > mh then h = mh; cfg[p .. 'h'] = mh; end
+            if w > mw or h > mh then w, h = math.min(w, mw), math.min(h, mh); C.cw_push(p, nil, nil, w, h); end
         end
     end
     local big = (n == 1) and legacy.pad.big;                         -- (the pad's big chat: Triangle, then X)
@@ -13832,7 +13857,7 @@ local function draw_chat(n)
             local ox_, oy_ = tonumber(cfg[p .. 'x']) or 20, tonumber(cfg[p .. 'y']) or 700;
             local nx_ = math.max(0, math.min(SW_ - w, ox_));
             local ny_ = math.max(0, math.min(SH_ - h, oy_));
-            if nx_ ~= ox_ or ny_ ~= oy_ then cfg[p .. 'x'], cfg[p .. 'y'] = math.floor(nx_), math.floor(ny_); st.relink = true; end
+            if nx_ ~= ox_ or ny_ ~= oy_ then C.cw_push(p, nx_, ny_); st.relink = true; end
         end
         local sx_, sy_ = tonumber(cfg[p .. 'x']) or 20, tonumber(cfg[p .. 'y']) or 700;
         local moved_ = st.seen and (math.abs(st.seen[1] - sx_) > 0.5 or math.abs(st.seen[2] - sy_) > 0.5);   -- (its place changed while it wasn't drawn - a mode
@@ -14357,8 +14382,8 @@ local function draw_chat(n)
             if n == 3 and sl_ and sr_ then gl = (tonumber(cfg.chat3_x) or 0) < (tonumber(cfg.chat_x) or 0); end   -- (the third chat in the middle: on the side away from the chat)
             local gox = YUI_HEX and 16 or 9;                         -- (Hex link: inside the cut corner, not on its line)
             local goy = YUI_HEX and 11 or 9;
-            imgui.SetCursorScreenPos({ gl and x or (x + w - 24), y });
-            imgui.InvisibleButton('##yui_chat_size' .. n, { 24, 24 });
+            imgui.SetCursorScreenPos({ gl and x or (x + w - 36), y });   -- (a bigger corner to take: 24 pixels was hard to hit)
+            imgui.InvisibleButton('##yui_chat_size' .. n, { 36, 36 });
             local act = imgui.IsItemActive();
             if st.hv > 0.05 and gf > 0.02 then
                 -- the grip: a small dot in the corner, a soft halo round it, a little bigger under the mouse
@@ -14401,7 +14426,7 @@ local function draw_chat(n)
             cfg[p .. 'x'], cfg[p .. 'y'] = wx, wy;
             do                                                       -- (always on the screen)
                 local nx, ny, moved = YUI_ONSCREEN(wx, wy, tonumber(cfg[p .. 'w']) or w, tonumber(cfg[p .. 'h']) or h);
-                if moved then cfg[p .. 'x'], cfg[p .. 'y'] = nx, ny; st.relink = true; end
+                if moved then C.cw_push(p, nx, ny); st.relink = true; end
             end
             st.seen = { tonumber(cfg[p .. 'x']) or wx, tonumber(cfg[p .. 'y']) or wy };   -- (where it was last drawn: see moved_ above)
             local key = string.format('%d,%d,%d,%d', math.floor(wx), math.floor(wy), math.floor(cfg[p .. 'w']), math.floor(cfg[p .. 'h']));
@@ -18011,7 +18036,7 @@ end
 -- screen everything lands in the same spot. Importing keeps what you had first (UNDO puts it back).
 LAYOUT.SKIP = { cm_v1 = true, setup_done = true, welcomed = true, mode_v1 = true, mode_v2 = true, mode_v3 = true, md_backup = true, g_backup = true, g_dps0 = true, layouts = true,
     layout_names = true, share_backup = true, locked = true };
-LAYOUT.NOKEEP = { undo = true, undo_stack = true, ms_norm = true, ms_hex = true, ms_soul = true, ws_prev = true };                  -- (MY LAYOUTS: not kept in a layout)
+LAYOUT.NOKEEP = { chat_want = true, undo = true, undo_stack = true, ms_norm = true, ms_hex = true, ms_soul = true, ws_prev = true };                  -- (MY LAYOUTS: not kept in a layout)
 C.LAYOUT = LAYOUT;                                                   -- (for testing from the console)
 function LAYOUT.plain(v, d)                                          -- (a copy with only numbers, strings, booleans and tables of them)
     d = d or 0;
