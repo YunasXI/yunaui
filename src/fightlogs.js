@@ -27,6 +27,8 @@ const AREAS = [
   { id: "dynamis", name: "Dynamis 2.0", zones: [39, 40, 41, 42, 134, 135, 185, 186, 187, 188] },
   { id: "bahamut", name: "Bahamut 2.0", bosses: ["Bahamut"] },
   { id: "fomor", name: "Fomor Kings", bosses: ["Tethra", "Ethniu", "Lugh", "Elatha", "Buarainech"] },
+  { id: "dragons", name: "Dragonslaying", bosses: ["Searing Eldrake", "Glacial Wyvern", "Blight Wyrm", "Venomous Drake",
+             "Midgardsormr", "Arfarvegr", "Skrudningr", "Brjota"] },
   { id: "other", name: "Other" },
 ];
 function areaOf(mob, zone) {

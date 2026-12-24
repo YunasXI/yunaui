@@ -280,7 +280,8 @@ function cardsHtml(logs) {
 const AREA_TXT = { di: "Colkhab, Tchakka, Achuka, Yumcax, Hurkan, Kumhau and the Domain NMs.",
   sky: "The Ru'Aun Gardens gods and the Sky NMs.", sky2: "The gods reworked, in Escha - Ru'Aun.",
   sea: "The Jailers, Absolute Virtue and the Storming Sea.", abyssea: "Konschtat, La Theine and Tahrongi.",
-  dynamis: "Every Dynamis zone.", bahamut: "The Wyrmking Descends.", fomor: "Tethra, Ethniu, Lugh, Elatha and Buarainech.", other: "Everything else." };
+  dynamis: "Every Dynamis zone.", bahamut: "The Wyrmking Descends.", fomor: "Tethra, Ethniu, Lugh, Elatha and Buarainech.",
+  dragons: "The Lv60 drakes and wyrms, Midgardsormr, Arfarvegr, Skrudningr and Brjota.", other: "Everything else." };
 let AREAS_P = null;
 const areas = () => AREAS_P || (AREAS_P = api("/areas").then(d => d.areas));
 function areaTiles(list) {
