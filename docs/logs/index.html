@@ -133,6 +133,7 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
 .card .nums .cs{margin-left:auto;text-align:right}
 .card .nums .cs .sc{font-size:inherit}
 .areas{margin-bottom:10px}
+.lb.bosses tbody tr{cursor:pointer} .lb.bosses tbody tr:hover td{background:rgba(255,255,255,.03)} .lb.bosses td.big a{color:var(--paper);text-decoration:none;font-size:18px}
 .areas .card .mob{font-size:24px}
 h3.sec{font-weight:400;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:30px 0 14px}
 .kicker a{color:inherit;text-decoration:none} .kicker a:hover{color:var(--paper)}
@@ -297,11 +298,11 @@ async function areaView(id) {
   app.innerHTML = `
     <header class="top"><div class="kicker"><a href="/logs/">Fight logs</a> · Section</div><h1><span>${esc(a.name)}</span></h1>
       <p class="sub">${esc(AREA_TXT[a.id] || "")} Pick a boss to see its fights, top DPS and fastest kills.</p></header>
-    <div class="list">${a.bosses.map(b => `<a class="card glass" href="?area=${a.id}&boss=${encodeURIComponent(b.mob)}">
-        <div class="mob">${esc(b.mob)}</div><div class="who">last fought ${ago(b.last)}</div>
-        <div class="nums"><div>Fights<b>${fmt(b.n)}</b></div><div>Kills<b>${fmt(b.kills || 0)}</b></div>
-          <div>Fastest kill<b>${b.fastest ? clock(b.fastest) : "-"}</b></div><div>Top DPS<b>${b.top_dps ? fmt(b.top_dps) : "-"}</b></div></div></a>`).join("")
-      || `<div class="empty">No fights here yet. In game: Report on the Damage Meter, then Upload.</div>`}</div>`;
+    ${a.bosses.length ? `<div class="glass tablewrap"><table class="lb bosses"><thead><tr><th>Boss</th><th class="r">Fights</th><th class="r">Kills</th><th class="r">Fastest kill</th><th class="r">Top DPS</th><th class="r">Last fought</th></tr></thead><tbody>
+      ${a.bosses.map(b => `<tr onclick="location.href='?area=${a.id}&boss=${encodeURIComponent(b.mob)}'"><td class="big"><a href="?area=${a.id}&boss=${encodeURIComponent(b.mob)}">${esc(b.mob)}</a></td>
+        <td class="r">${fmt(b.n)}</td><td class="r">${fmt(b.kills || 0)}</td><td class="r">${b.fastest ? clock(b.fastest) : "-"}</td>
+        <td class="r big">${b.top_dps ? fmt(b.top_dps) : "-"}</td><td class="r note">${ago(b.last)}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty">No fights here yet. In game: Report on the Damage Meter, then Upload.</div>`}`;
 }
 async function bossView(id, boss) {
   const list = await areas().catch(() => []);
