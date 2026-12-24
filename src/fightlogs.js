@@ -259,10 +259,21 @@ export class FightLogs {
         const me = this.me(req);
         const l = this.one("SELECT id, name, server, created FROM ls WHERE id = ?", lsm[1] | 0);
         if (!l) return err("No such linkshell.", 404);
-        const mem = this.all("SELECT c.name, c.job, c.show_name FROM ls_members m JOIN chars c ON c.id = m.char_id WHERE m.ls_id = ? ORDER BY c.name", l.id);
+        const cs = this.charScores(0, 0);
+        const mem = this.all(`SELECT c.id, c.name, c.job, c.show_name, s.score, s.n FROM ls_members m JOIN chars c ON c.id = m.char_id
+            LEFT JOIN (${cs.sql}) s ON s.char_id = c.id WHERE m.ls_id = ? ORDER BY s.score DESC, c.name`, ...cs.args, l.id);
         const inLs = me && this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", l.id, me.id);
-        return json({ ...l, count: mem.length, member: !!inLs,
-                      members: mem.filter(x => x.show_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "" })) });
+        const b = this.lsBoard(0).find(r => r.id === l.id) || {};
+        // (each boss it killed: its fastest kill, how many times, and where that time ranks among all linkshells)
+        const kills = this.all(`SELECT k.mob, k.area, k.fastest, k.n, k.log_id,
+            (SELECT COUNT(*) FROM (SELECT kill_ls, MIN(dur) AS f FROM logs WHERE killed = 1 AND vis = 'public' AND kill_ls IS NOT NULL AND mob = k.mob GROUP BY kill_ls) o WHERE o.f < k.fastest) + 1 AS place,
+            (SELECT COUNT(DISTINCT kill_ls) FROM logs WHERE killed = 1 AND vis = 'public' AND kill_ls IS NOT NULL AND mob = k.mob) AS of
+            FROM (SELECT mob, area, MIN(dur) AS fastest, COUNT(*) AS n,
+              (SELECT id FROM logs l2 WHERE l2.kill_ls = ? AND l2.mob = l.mob AND l2.killed = 1 AND l2.vis = 'public' ORDER BY dur LIMIT 1) AS log_id
+              FROM logs l WHERE kill_ls = ? AND killed = 1 AND vis = 'public' GROUP BY mob) k ORDER BY k.n DESC`, l.id, l.id);
+        return json({ ...l, count: mem.length, member: !!inLs, score: b.score ?? null, rank: b.rank ?? null, players: b.players ?? null, speed: b.speed ?? null,
+                      kills, hidden: mem.filter(x => !(x.show_name || inLs)).length,
+                      members: mem.filter(x => x.show_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "", score: x.score ?? null, bosses: x.n || 0 })) });
       }
       // ---- leaderboards: only the uploader's own numbers, only public logs, fights of 30 s or more, each character once (their best)
       if (p === "/areas" && m === "GET") {                          // (the sections, and the bosses fought in each)
@@ -291,24 +302,7 @@ export class FightLogs {
             rows.forEach(r => { r.my_job = JOBS[r.jobn] || ""; delete r.jobn; });
             return json({ rows });
           }
-          const pl = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS players, COUNT(*) AS n,
-              (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id JOIN ls_members m2 ON m2.char_id = s2.char_id
-               WHERE m2.ls_id = ls.id ORDER BY s2.score DESC LIMIT 1) AS top
-            FROM ls JOIN ls_members m ON m.ls_id = ls.id JOIN (${cs.sql}) s ON s.char_id = m.char_id
-            GROUP BY ls.id`, ...cs.args, ...cs.args);
-          // (kill speed: for each boss, the share of other linkshells whose fastest kill is slower; 2 others at least.
-          //  A linkshell's score: the average of its players' scores and its kill speed - either alone if it has one)
-          const sp = this.speed(since);
-          const by = new Map();
-          for (const r of pl) by.set(r.id, { ...r, speed: null, bosses: 0 });
-          for (const [lsId, v] of sp) {
-            let r = by.get(lsId);
-            if (!r) { const l = this.one("SELECT id, name, server FROM ls WHERE id = ?", lsId); if (!l) continue; r = { ...l, players: null, n: 0, top: null }; by.set(lsId, r); }
-            r.speed = v.score; r.bosses = v.n;
-          }
-          const rows = [...by.values()].map(r => ({ ...r, score: Math.round(r.players != null && r.speed != null ? (r.players + r.speed) / 2 : (r.players ?? r.speed)) }))
-            .filter(r => !isNaN(r.score)).sort((a, b) => b.score - a.score || b.n - a.n).slice(0, 50);
-          return json({ rows });
+          return json({ rows: this.lsBoard(since).filter(r => r.score != null).slice(0, 50) });
         }
         if (kind === "kills") {                                     // (each linkshell's fastest kill of each boss)
           const w2 = ["l.killed = 1", "l.vis = 'public'", "l.kill_ls IS NOT NULL"], a2 = [];
@@ -355,13 +349,44 @@ export class FightLogs {
         return json({ name: c.name, server: c.server, job: JOBS[c.job] || "", since: c.created, score: mine ? mine.score : null, scored: mine ? mine.n : 0,
                       jobs, recent, bosses, ls: this.lsOf(c.id) });
       }
-      if (p === "/ls" && m === "GET") {
-        return json({ ls: this.all("SELECT ls.id, ls.name, ls.server, COUNT(m.char_id) AS n FROM ls LEFT JOIN ls_members m ON m.ls_id = ls.id GROUP BY ls.id ORDER BY n DESC, ls.name LIMIT 100") });
+      if (p === "/ls" && m === "GET") {                               // (every linkshell: rank, score, members, kills)
+        const board = new Map(this.lsBoard(0).map(r => [r.id, r]));
+        const rows = this.all(`SELECT ls.id, ls.name, ls.server, (SELECT COUNT(*) FROM ls_members m WHERE m.ls_id = ls.id) AS members,
+            (SELECT COUNT(*) FROM logs l WHERE l.kill_ls = ls.id AND l.killed = 1 AND l.vis = 'public') AS kills,
+            (SELECT COUNT(DISTINCT mob) FROM logs l WHERE l.kill_ls = ls.id AND l.killed = 1 AND l.vis = 'public') AS bosses FROM ls`)
+          .map(r => { const b = board.get(r.id) || {}; return { ...r, score: b.score ?? null, rank: b.rank ?? null, players: b.players ?? null, speed: b.speed ?? null }; })
+          .filter(r => r.members > 0 || r.kills > 0)
+          .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || b.kills - a.kills || b.members - a.members || a.name.localeCompare(b.name));
+        return json({ ls: rows });
       }
       return err("Not found.", 404);
     } catch (e) {
       return err("Something went wrong: " + (e && e.message || e), 500);
     }
+  }
+
+  // ---- linkshells: every one that has a scored member or a kill, best first (score null = not enough yet)
+  lsBoard(since) {
+    const cs = this.charScores(since, 0);
+    const pl = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS players, COUNT(*) AS n,
+        (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id JOIN ls_members m2 ON m2.char_id = s2.char_id
+         WHERE m2.ls_id = ls.id ORDER BY s2.score DESC LIMIT 1) AS top
+      FROM ls JOIN ls_members m ON m.ls_id = ls.id JOIN (${cs.sql}) s ON s.char_id = m.char_id
+      GROUP BY ls.id`, ...cs.args, ...cs.args);
+    // (kill speed: for each boss, the share of other linkshells whose fastest kill is slower; 2 others at least.
+    //  A linkshell's score: the average of its players' scores and its kill speed - either alone if it has one)
+    const sp = this.speed(since);
+    const by = new Map();
+    for (const r of pl) by.set(r.id, { ...r, speed: null, bosses: 0 });
+    for (const [lsId, v] of sp) {
+      let r = by.get(lsId);
+      if (!r) { const l = this.one("SELECT id, name, server FROM ls WHERE id = ?", lsId); if (!l) continue; r = { ...l, players: null, n: 0, top: null }; by.set(lsId, r); }
+      r.speed = v.score; r.bosses = v.n;
+    }
+    const rows = [...by.values()].map(r => ({ ...r, score: Math.round(r.players != null && r.speed != null ? (r.players + r.speed) / 2 : (r.players ?? r.speed)) }))
+      .map(r => isNaN(r.score) ? { ...r, score: null } : r).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.n - a.n);
+rows.forEach((r, i) => r.rank = r.score == null ? null : i + 1);
+return rows;
   }
 
   // ---- parses (as Warcraft Logs): each public fight of 30 s or more gets a 0-100 parse ON ITS BOSS: the share of OTHER

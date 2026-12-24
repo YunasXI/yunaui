@@ -154,6 +154,7 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
     <a href="/">Home</a>
     <a href="/logs/" id="nlogs">Fight logs</a>
     <a href="/logs/?board=bosses" id="nboard">Rankings</a>
+    <a href="/logs/?board=ls" id="nls">Linkshells</a>
     <span id="account"></span>
   </div>
 </div></nav>
@@ -589,7 +590,8 @@ function route() {
   if (q.get("log")) return logView(q.get("log"));
   if (q.get("area") && q.get("boss")) { $("#nlogs").classList.add("on"); return bossView(q.get("area"), q.get("boss")); }
   if (q.get("area")) { $("#nlogs").classList.add("on"); return areaView(q.get("area")); }
-  if (q.get("ls")) return listView(q.get("ls") | 0);
+  if (q.get("ls")) return lsView(q.get("ls") | 0);
+  if (q.get("board") === "ls") return lsListView();
   if (q.get("board")) { $("#nboard").classList.add("on"); return boardView(q.get("board")); }
   if (q.get("char")) return charView(q.get("char"), q.get("server") || "CatsEyeXI");
   $("#nlogs").classList.add("on");
@@ -614,6 +616,7 @@ const BOARDS = [
 async function boardView(kind) {
   const B = BOARDS.find(b => b[0] === kind) || BOARDS[0]; kind = B[0];
   if (kind === "bosses") return bossesBoard(B);
+  if (kind === "ls") return lsListView();
   const q0 = new URLSearchParams(location.search);
   $("#app").innerHTML = `
     <header class="top"><div class="kicker">Rankings</div><h1><span>${B[1]}</span></h1><p class="sub">${B[2]} Public fights of 30 seconds or more.</p></header>
@@ -668,6 +671,65 @@ async function bossesBoard(B) {
     ${a.bosses.map(b => `<tr onclick="location.href='?area=${a.id}&boss=${encodeURIComponent(b.mob)}'"><td class="big"><a href="?area=${a.id}&boss=${encodeURIComponent(b.mob)}">${esc(b.mob)}</a></td>
       <td class="r">${fmt(b.n)}</td><td class="r">${fmt(b.kills || 0)}</td><td class="r">${b.fastest ? clock(b.fastest) : "-"}</td><td class="r big">${b.top_dps ? fmt(b.top_dps) : "-"}</td></tr>`).join("")}</tbody></table></div>`).join("")
     || `<div class="empty">No fights yet.</div>`;
+}
+
+// ---------- linkshells: the list, and one linkshell's page (as a guild page on Warcraft Logs)
+const LS_HOW = `How linkshells get here: when you upload a fight, YunaUI adds the linkshells you have equipped (Linkshell and Linkshell 2) and lists you as a member.
+  A kill counts for the linkshell in your first slot. Score = half the members' average score, half the kill speed (how many other linkshells each boss is killed faster than).`;
+async function lsListView() {
+  document.title = "Linkshells · Fight Logs · YunaUI";
+  $("#app").innerHTML = `
+    <header class="top"><div class="kicker">Fight logs</div><h1><span>Linkshells</span></h1><p class="sub">${LS_HOW}</p></header>
+    <div id="lsl"><div class="empty">Loading...</div></div>`;
+  let d; try { d = await api("/ls"); } catch (e) { $("#lsl").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  $("#lsl").innerHTML = `<div class="glass tablewrap"><table class="lb bosses"><thead><tr><th class="rk">#</th><th>Linkshell</th><th class="r">Members</th><th class="r">Bosses killed</th><th class="r">Kills</th>
+      <th class="r">Players</th><th class="r">Speed</th><th class="r">Score</th></tr></thead><tbody>
+    ${d.ls.length ? d.ls.map(r => `<tr onclick="location.href='?ls=${r.id}'"><td class="rk">${r.rank ?? ""}</td><td class="big"><a href="?ls=${r.id}">${esc(r.name)}</a> <span class="note">${esc(r.server)}</span></td>
+      <td class="r">${fmt(r.members)}</td><td class="r">${fmt(r.bosses)}</td><td class="r">${fmt(r.kills)}</td><td class="r">${scb(r.players)}</td><td class="r">${scb(r.speed)}</td><td class="r">${scb(r.score)}</td></tr>`).join("")
+      : `<tr><td colspan="8" class="empty">No linkshells yet.</td></tr>`}</tbody></table></div>`;
+}
+async function lsView(id) {
+  $("#app").innerHTML = `<div class="empty" style="padding:120px 0">Loading...</div>`;
+  let d; try { d = await api("/ls/" + id); } catch (e) { $("#app").innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}<br><br><a class="btn small" href="?board=ls">All linkshells</a></div>`; return; }
+  document.title = `${d.name} · Fight Logs · YunaUI`;
+  $("#app").innerHTML = `
+    <div class="prof">
+      <div class="ring sc s${tier(d.score)}" title="Half the members' average score, half the kill speed"><b>${d.score ?? "-"}</b><span>Score</span></div>
+      <div><div class="kicker"><a href="?board=ls">Linkshells</a> · ${esc(d.server)}${d.rank ? " · rank #" + d.rank : ""}</div>
+        <h1 style="margin:6px 0 2px"><span>${esc(d.name)}</span></h1>
+        <div class="note">${d.count} member${d.count === 1 ? "" : "s"} on YunaUI · ${d.kills.length} boss${d.kills.length === 1 ? "" : "es"} killed</div></div>
+    </div>
+    <div class="hl" style="grid-template-columns:repeat(3,1fr)">
+      <div class="glass"><span>Players</span><b>${d.players ?? "-"}</b><small>the members' average score</small></div>
+      <div class="glass"><span>Kill speed</span><b>${d.speed ?? "-"}</b><small>${d.speed == null ? "shows once 3 linkshells have killed the same boss" : "how many other linkshells it kills faster than"}</small></div>
+      <div class="glass gold"><span>Score</span><b>${d.score ?? "-"}</b><small>half players, half speed</small></div>
+    </div>
+    <div class="bar"><div class="tabs" id="lstabs"><button data-t="kills" aria-selected="true">Kills</button><button data-t="mem">Members</button><button data-t="fights">Fights</button></div></div>
+    <div id="lsk">
+      <div class="glass tablewrap"><table class="lb"><thead><tr><th>Boss</th><th class="r">Kills</th><th class="r">Fastest kill</th><th class="r">Place</th></tr></thead><tbody>
+      ${d.kills.length ? d.kills.map(k => `<tr><td class="big"><a href="?area=${k.area || "other"}&boss=${encodeURIComponent(k.mob)}">${esc(k.mob)}</a> <span class="note">${esc(AREA_NAME[k.area] || "")}</span></td>
+        <td class="r">${fmt(k.n)}</td><td class="r big"><a href="?log=${k.log_id}">${clock(k.fastest)}</a></td>
+        <td class="r">${k.place === 1 && k.of > 1 ? `<b style="color:#e5cc80;font-weight:500">#1</b>` : "#" + k.place} <span class="note">of ${k.of}</span></td></tr>`).join("")
+        : `<tr><td colspan="4" class="empty">No kills yet: a fight counts when the boss dies and the uploader has this linkshell in the first slot.</td></tr>`}</tbody></table></div>
+    </div>
+    <div id="lsm" style="display:none">
+      <div class="glass tablewrap"><table class="lb"><thead><tr><th>Member</th><th>Job</th><th class="r">Bosses</th><th class="r">Score</th></tr></thead><tbody>
+      ${d.members.map(m => `<tr><td class="big">${charA(m.name, d.server)}</td><td>${esc(m.job)}</td><td class="r">${m.bosses || "-"}</td><td class="r">${scb(m.score)}</td></tr>`).join("")}
+      ${d.hidden ? `<tr><td colspan="4" class="note">${d.hidden} more member${d.hidden === 1 ? "" : "s"} who keep their name hidden${d.member ? "" : " (members of this linkshell see everyone)"}.</td></tr>` : ""}
+      ${!d.members.length && !d.hidden ? `<tr><td colspan="4" class="empty">No members yet.</td></tr>` : ""}</tbody></table></div>
+    </div>
+    <div id="lsf" style="display:none"><div class="list" id="list"></div></div>
+    <p class="note" style="margin-top:18px">${LS_HOW}</p>`;
+  const show = { kills: "#lsk", mem: "#lsm", fights: "#lsf" };
+  document.querySelectorAll("#lstabs button").forEach(b => b.onclick = async () => {
+    document.querySelectorAll("#lstabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+    for (const k in show) $(show[k]).style.display = k === b.dataset.t ? "" : "none";
+    if (b.dataset.t === "fights" && !$("#list").innerHTML) {
+      $("#list").innerHTML = `<div class="empty">Loading...</div>`;
+      try { const f = await api("/logs?ls=" + id); $("#list").innerHTML = f.logs.length ? cardsHtml(f.logs) : `<div class="empty">No fights yet.</div>`; }
+      catch (e) { $("#list").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
+  });
 }
 
 // ---------- a character's page
