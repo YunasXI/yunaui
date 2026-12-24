@@ -170,12 +170,12 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
   <p class="note">With YunaUI loaded, on the character you want to log in with:</p>
   <div class="code" id="lcode" title="Click to copy">...</div>
   <p class="note">The code works for 15 minutes. No passwords, nothing to sign up for.</p>
-  <p class="agree"><b>By linking your character you agree</b> that your name, your numbers and your parses are shown on this site, in your own fights and in fights other players upload with you in them. You can tick <b>Hide my name</b> at any time.</p>
+  <p class="agree"><b>Good to know:</b> everyone in an uploaded fight shows on this site with their name, numbers and parses, just like in the game's chat log. Once linked, you can tick <b>Hide my name</b> at any time to take yours out of every fight and every ranking.</p>
   <div class="wait" id="lwait"><i></i>Waiting for your character...</div>
   <p style="margin-top:18px"><button class="btn small" onclick="closeLogin()">Cancel</button></p>
 </div></div>
 
-<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Players who linked their character show by name, with their numbers and parses (linking = agreeing to it); players who never linked show only to the uploader's linkshell, and to everyone else inside "Rest of party". A linked player can tick Hide my name.</div></footer>
+<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Everyone in an uploaded fight shows by name. Don't want to? Log in with your character and tick Hide my name: you then show as "Party member" in every fight and leave the rankings.</div></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -487,7 +487,7 @@ async function logView(id) {
       <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
       <button class="btn small" id="copy">Copy link</button>
       <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
-      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">${d.limited && d.fight.others ? `${d.fight.others} player${d.fight.others === 1 ? "" : "s"} in this fight never linked their character, so they show only to ${esc(d.who)}'s linkshell: here they're added up in "Rest of party".` : `"Party member" = a player who chose to hide their name.`}</span></div>`}`;
+      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">"Party member" = a player who chose to hide their name.</span></div>`}`;
   document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#rtabs button").forEach(x => x.setAttribute("aria-selected", x === b));
     const t = b.dataset.t;

@@ -258,22 +258,14 @@ export class FightLogs {
           return json({ ok: true });
         }
         const f = JSON.parse(log.data);
-        // (players who never linked show only to the uploader and to members of the uploader's linkshells;
-        //  everyone else sees them folded into one "Rest of party")
-        let full = !!mine;
-        if (!full && me) {
-          const names = (Array.isArray(f.linkshells) ? f.linkshells : []).map(x => clean(x)).filter(Boolean);
-          const ids = names.map(nm => (this.one("SELECT id FROM ls WHERE name = ? AND server = ?", nm, log.server) || {}).id).filter(Boolean);
-          if (log.ls_id) ids.push(log.ls_id);
-          full = ids.some(id => this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", id, me.id));
-        }
         const sc = this.scored(0);
         const mysc = this.one(`SELECT score FROM (${sc.sql}) WHERE id = ?`, ...sc.args, log.id);
-        let fight = this.privacy(f, log, full), who = log.who;
+        // (everyone in the fight shows by name, as on FFLogs; a player who hid their name shows as Party member everywhere)
+        let fight = this.privacy(f, log), who = log.who;
         if (log.up_hidden && !mine) { fight = rename(fight, log.who, HIDDEN); who = HIDDEN; }   // (an uploader who hid their name)
         return json({ id: log.id, who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought, area: log.area || "other",
                       score: mysc ? mysc.score : null, job: JOBS[log.my_job] || "",
-                      ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, limited: !full, fight });
+                      ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, fight });
       }
       const lsm = p.match(/^\/ls\/(\d+)$/);
       if (lsm && m === "GET") {
@@ -412,33 +404,6 @@ rows.forEach((r, i) => r.rank = r.score == null ? null : i + 1);
 return rows;
   }
 
-  // ---- a log as seen from outside the uploader's linkshells: the uploader, trusts and every player who LINKED their
-  // character (linking = agreeing to be shown; not if they ticked Hide my name) as they are; every other player folded
-  // into one "Rest of party" line, so party totals and the graph still make sense but nobody unlinked is singled out
-  onlyMine(f, log) {
-    const REST = "Rest of party";
-    const keep = new Set([log.who]);
-    const ms = Array.isArray(f.members) ? f.members : [];
-    for (const x of ms) {
-      if (x.trust) { keep.add(String(x.name)); continue; }
-      const c = this.one("SELECT hide_name FROM chars WHERE name = ? AND server = ?", String(x.name), log.server);
-      if (c && !c.hide_name) keep.add(String(x.name));
-    }
-    const nm = s => keep.has(s) ? s : REST;
-    const others = ms.filter(x => !keep.has(String(x.name)));
-    const members = ms.filter(x => keep.has(String(x.name))).map(x => ({ name: String(x.name), job: JOBS[x.job] || "", trust: !!x.trust, me: String(x.name) === log.who }));
-    if (others.length) members.push({ name: REST, job: others.length + " players", trust: false, me: false, rest: true });
-    return {
-      mob: f.mob, dur: f.dur, taken: f.taken | 0, limited: true,
-      members,
-      ev: (f.ev || []).map(e => [e[0], nm(String(e[1])), e[2], e[3], e[4], keep.has(String(e[1])) ? e[5] : "", e[6]]),
-      deaths: (f.deaths || []).filter(d => keep.has(String(d[1]))).map(d => [d[0], String(d[1])]),
-      heal: (Array.isArray(f.heal) ? f.heal : []).map(h => [h[0], nm(String(h[1])), h[2], keep.has(String(h[1])) ? h[3] : ""]), killed: !!f.killed,
-      hp: Object.fromEntries(Object.entries(f.hp || {}).filter(([k]) => keep.has(k))),
-      others: others.length,
-    };
-  }
-
   // ---- parses (as Warcraft Logs): each public fight of 30 s or more gets a 0-100 parse ON ITS BOSS: the share of OTHER
   // characters on that boss, job and role whose best fight it beats (100 = better than all of them); none until 3 others
   // have fights there. A character's score is the average of their best parse on each boss.
@@ -522,8 +487,7 @@ return rows;
              my_role: role, my_heal: heal / dur, my_val: (role === "healer" ? heal : bossMine) / dur };
   }
 
-  privacy(f, log, full = true) {                                     // (names show, except players who chose to hide theirs)
-    if (!full) return this.onlyMine(f, log);
+  privacy(f, log) {                                                  // (names show, except players who chose to hide theirs)
     const map = {};
     let n = 0;
     const tot = {};                                                  // (numbered by damage dealt: Party member 1 did the most)
