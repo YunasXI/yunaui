@@ -71,6 +71,7 @@ export class FightLogs {
     for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT", "my_val REAL", "my_role TEXT", "my_heal REAL DEFAULT 0", "killed INTEGER DEFAULT 0", "kill_ls INTEGER", "zone INTEGER DEFAULT 0", "area TEXT"]) {          // (added later)
       try { this.sql.exec("ALTER TABLE logs ADD COLUMN " + c); } catch (e) {}
     }
+    try { this.sql.exec("ALTER TABLE chars ADD COLUMN hide_name INTEGER DEFAULT 0"); } catch (e) {}   // (names show unless the player hides theirs)
     for (const r of this.sql.exec("SELECT id, mob, zone, area FROM logs").toArray()) {           // (every log's section, again: the lists can change)
       const ar = areaOf(r.mob, r.zone);
       if (ar !== r.area) this.sql.exec("UPDATE logs SET area = ? WHERE id = ?", ar, r.id);
@@ -92,7 +93,7 @@ export class FightLogs {
     if (!t) return null;
     const s = this.one("SELECT char_id, created FROM sessions WHERE token = ?", t);
     if (!s || Date.now() - s.created > 120 * DAY) return null;
-    return this.one("SELECT id, name, server, job, show_name FROM chars WHERE id = ?", s.char_id);
+    return this.one("SELECT id, name, server, job, hide_name FROM chars WHERE id = ?", s.char_id);
   }
   lsOf(charId) {
     return this.all("SELECT ls.id, ls.name FROM ls JOIN ls_members m ON m.ls_id = ls.id WHERE m.char_id = ? ORDER BY ls.name", charId);
@@ -142,7 +143,7 @@ export class FightLogs {
         const me = this.me(req);
         if (!me) return err("Log in first.", 401);
         const b = await req.json();
-        if (typeof b.show_name === "boolean") this.sql.exec("UPDATE chars SET show_name = ? WHERE id = ?", b.show_name ? 1 : 0, me.id);
+        if (typeof b.hide_name === "boolean") this.sql.exec("UPDATE chars SET hide_name = ? WHERE id = ?", b.hide_name ? 1 : 0, me.id);
         return json({ ok: true });
       }
 
@@ -260,7 +261,7 @@ export class FightLogs {
         const l = this.one("SELECT id, name, server, created FROM ls WHERE id = ?", lsm[1] | 0);
         if (!l) return err("No such linkshell.", 404);
         const cs = this.charScores(0, 0);
-        const mem = this.all(`SELECT c.id, c.name, c.job, c.show_name, s.score, s.n FROM ls_members m JOIN chars c ON c.id = m.char_id
+        const mem = this.all(`SELECT c.id, c.name, c.job, c.hide_name, s.score, s.n FROM ls_members m JOIN chars c ON c.id = m.char_id
             LEFT JOIN (${cs.sql}) s ON s.char_id = c.id WHERE m.ls_id = ? ORDER BY s.score DESC, c.name`, ...cs.args, l.id);
         const inLs = me && this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", l.id, me.id);
         const b = this.lsBoard(0).find(r => r.id === l.id) || {};
@@ -272,8 +273,8 @@ export class FightLogs {
               (SELECT id FROM logs l2 WHERE l2.kill_ls = ? AND l2.mob = l.mob AND l2.killed = 1 AND l2.vis = 'public' ORDER BY dur LIMIT 1) AS log_id
               FROM logs l WHERE kill_ls = ? AND killed = 1 AND vis = 'public' GROUP BY mob) k ORDER BY k.n DESC`, l.id, l.id);
         return json({ ...l, count: mem.length, member: !!inLs, score: b.score ?? null, rank: b.rank ?? null, players: b.players ?? null, speed: b.speed ?? null,
-                      kills, hidden: mem.filter(x => !(x.show_name || inLs)).length,
-                      members: mem.filter(x => x.show_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "", score: x.score ?? null, bosses: x.n || 0 })) });
+                      kills, hidden: mem.filter(x => x.hide_name && !inLs).length,
+                      members: mem.filter(x => !x.hide_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "", score: x.score ?? null, bosses: x.n || 0 })) });
       }
       // ---- leaderboards: only the uploader's own numbers, only public logs, fights of 30 s or more, each character once (their best)
       if (p === "/areas" && m === "GET") {                          // (the sections, and the bosses fought in each)
@@ -472,7 +473,7 @@ return rows;
              my_role: role, my_heal: heal / dur, my_val: (role === "healer" ? heal : bossMine) / dur };
   }
 
-  privacy(f, log) {                                                  // (other players' names hidden unless they allowed it)
+  privacy(f, log) {                                                  // (names show, except players who chose to hide theirs)
     const map = {};
     let n = 0;
     const tot = {};                                                  // (numbered by damage dealt: Party member 1 did the most)
@@ -481,8 +482,8 @@ return rows;
     for (const x of members) {
       const name = String(x.name || "");
       if (name === log.who || x.trust) { map[name] = name; continue; }
-      const c = this.one("SELECT show_name FROM chars WHERE name = ? AND server = ?", name, log.server);
-      map[name] = c && c.show_name ? name : `Party member ${++n}`;
+      const c = this.one("SELECT hide_name FROM chars WHERE name = ? AND server = ?", name, log.server);
+      map[name] = c && c.hide_name ? `Party member ${++n}` : name;
     }
     const nm = s => (s in map) ? map[s] : (s === log.who ? s : (map[s] = `Party member ${++n}`));
     return {

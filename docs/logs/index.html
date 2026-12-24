@@ -172,7 +172,7 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
   <p style="margin-top:18px"><button class="btn small" onclick="closeLogin()">Cancel</button></p>
 </div></div>
 
-<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Other players show as "Party member" unless they linked their character and allowed their name.</div></footer>
+<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Everyone in the fight shows by name; a player who links their character can hide their name (it then shows as "Party member").</div></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -484,7 +484,7 @@ async function logView(id) {
       <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
       <button class="btn small" id="copy">Copy link</button>
       <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
-      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">Names of players who haven't allowed it show as "Party member".</span></div>`}`;
+      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">"Party member" = a player who chose to hide their name.</span></div>`}`;
   document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#rtabs button").forEach(x => x.setAttribute("aria-selected", x === b));
     const t = b.dataset.t;
@@ -601,9 +601,9 @@ function route() {
     bar.className = "owner glass";
     bar.style.margin = "0 0 18px";
     bar.innerHTML = `<span class="note">Logged in as <b style="color:var(--paper);font-weight:400">${esc(ME.name)}</b> · ${esc(ME.server)}${(ME.ls || []).length ? " · " + ME.ls.map(l => `<a href="?ls=${l.id}">${esc(l.name)}</a>`).join(", ") : ""}</span>
-      <span class="grow"></span><label class="sw"><input type="checkbox" id="showname" ${ME.show_name ? "checked" : ""}> Show my name in other people's logs</label>`;
+      <span class="grow"></span><label class="sw"><input type="checkbox" id="hidename" ${ME.hide_name ? "checked" : ""}> Hide my name in other people's logs</label>`;
     $(".bar").before(bar);
-    $("#showname").onchange = e => api("/me", { method: "POST", body: JSON.stringify({ show_name: e.target.checked }) }).then(() => ME.show_name = e.target.checked ? 1 : 0);
+    $("#hidename").onchange = e => api("/me", { method: "POST", body: JSON.stringify({ hide_name: e.target.checked }) }).then(() => ME.hide_name = e.target.checked ? 1 : 0);
   }
 }
 // ---------- leaderboards
