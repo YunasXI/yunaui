@@ -203,7 +203,7 @@ local ui = { open = { s.visible ~= false }, expanded = {}, place = true, font = 
 if s.mode == 2 then s.mode = 1; end                                 -- (one damage view now: the old Total view is gone)
 function ui.toggle_hate()
     if s.mode == 3 then
-        s.mode = (s.last_dps == 4) and 4 or 1;
+        s.mode = (s.last_dps == 4 or s.last_dps == 5) and s.last_dps or 1;
     else
         s.last_dps, s.mode = s.mode, 3;
     end
@@ -213,9 +213,21 @@ function ui.toggle_taken()                                           -- (the Tak
     if s.mode == 4 then s.mode = 1; else s.mode = 4; end
     settings.save('dps');
 end
+function ui.toggle_heal()                                            -- (the Heal tab: the cures your party cast; a second click goes back)
+    if s.mode == 5 then s.mode = 1; else s.mode = 5; end
+    settings.save('dps');
+end
+function ui.no_tip() end                                             -- (the header's buttons and lists: no tooltips, they got in the way)
+function ui.set_tab(m)                                               -- (the tabs: DPS 1, Taken 4, Heal 5, Enmity 3)
+    if m == 3 then if s.mode ~= 3 then ui.toggle_hate(); end return; end
+    s.mode = m; settings.save('dps');
+end
+-- Words for the tab that's open: (Damage / Taken / Healing)
+function ui.word(dmg, taken, heal) if s.mode == 4 then return taken; elseif s.mode == 5 then return heal; end return dmg; end
 function ui.title()                                                  -- (the window's title for the tab that's open)
     if s.mode == 3 then return 'ENMITY'; end
     if s.mode == 4 then return 'DAMAGE TAKEN'; end
+    if s.mode == 5 then return 'HEALING'; end
     return 'DAMAGE';
 end
 
@@ -235,16 +247,30 @@ local meter = { fight = nil, total = new_segment(now()) };
 meter.cur, meter.hist, meter.HIST_MAX = nil, {}, 10;
 function meter.fight_now(t)                                        -- (the current fight - a new one after a quiet BREAK)
     local c = meter.cur;
-    if c and t - c.last >= BREAK then
-        if (c.sum or 0) > 0 or (c.taken and c.taken.sum or 0) > 0 then
-            c.ended = c.last;
-            table.insert(meter.hist, 1, c);
-            while #meter.hist > meter.HIST_MAX do table.remove(meter.hist); end
-        end
-        c = nil;
-    end
-    if c == nil then c = new_segment(t); c.mobs = {}; meter.cur = c; end
+    if c and t - c.last >= BREAK then meter.file_cur(); c = nil; end
+    if c == nil then c = new_segment(t); c.mobs = {}; meter.cur = c; meter.cleared = nil; end
     return c;
+end
+function meter.file_cur()                                           -- (the current fight goes into the list of past fights)
+    local c = meter.cur;
+    if c and ((c.sum or 0) > 0 or (c.taken and c.taken.sum or 0) > 0) then
+        c.ended = c.ended or c.last;
+        table.insert(meter.hist, 1, c);
+        while #meter.hist > meter.HIST_MAX do table.remove(meter.hist); end
+    end
+    meter.cur = nil;
+end
+function meter.has(f) return f and ((f.sum or 0) > 0 or (f.taken and f.taken.sum or 0) > 0); end
+function meter.live()                                               -- (what the meter shows: the fight going on, else the last one until the next starts)
+    if meter.has(meter.cur) then return meter.cur; end
+    if not meter.cleared then return meter.hist[1]; end
+    return nil;
+end
+function meter.encounters()                                         -- (the fight going on, then the past ones, newest first: 10 at most)
+    local l = {};
+    if meter.has(meter.cur) then l[1] = meter.cur; end
+    for _, f in ipairs(meter.hist) do if #l < meter.HIST_MAX then l[#l + 1] = f; end end
+    return l;
 end
 function meter.mob_name(sid)                                        -- (a monster's name from its server id, kept once seen)
     meter.names = meter.names or {};
@@ -263,7 +289,14 @@ end
 function meter.note_mob(seg, sid, dmg)                              -- (how much each monster took: the fight's name is the top one)
     if not seg or not seg.mobs or (dmg or 0) <= 0 then return; end
     local nm = meter.mob_name(sid);
-    if nm then seg.mobs[nm] = (seg.mobs[nm] or 0) + dmg; end
+    if nm then seg.mobs[nm] = (seg.mobs[nm] or 0) + dmg; seg.mob_sid = seg.mob_sid or {}; seg.mob_sid[nm] = sid; end
+end
+-- The fight's main monster (the one that took the most) died: its clock stops there. If the fighting goes on
+-- (another phase, more adds) the clock starts again with the next hit.
+function meter.mob_died(sid)
+    local c = meter.cur;
+    if not c or not c.mob_sid or c.done_at then return; end
+    if c.mob_sid[meter.label(c)] == sid then c.done_at = now(); end
 end
 function meter.label(seg)                                           -- ("Carabosse  2:41")
     local best, bd = nil, -1;
@@ -273,7 +306,12 @@ end
 function meter.taken_view(seg)                                       -- (a segment's damage taken, shown as a segment of its own)
     if seg == nil then return nil; end
     local tk = seg.taken;
-    return { start = seg.start, last = seg.last, paused = seg.paused, done = 0, sum = tk and tk.sum or 0, actors = tk and tk.actors or {}, mobs = seg.mobs, ended = seg.ended };
+    return { start = seg.start, last = seg.last, paused = seg.paused, done = 0, sum = tk and tk.sum or 0, actors = tk and tk.actors or {}, mobs = seg.mobs, ended = seg.ended, done_at = seg.done_at };
+end
+function meter.heal_view(seg)                                        -- (a segment's cures, shown as a segment of its own)
+    if seg == nil then return nil; end
+    local h = seg.heal;
+    return { start = seg.start, last = seg.last, paused = seg.paused, done = 0, sum = h and h.sum or 0, actors = h and h.actors or {}, mobs = seg.mobs, ended = seg.ended, done_at = seg.done_at };
 end
 
 -- Order the breakdown is shown in
@@ -384,7 +422,7 @@ local function add_to(seg, who, cat, dmg, kind, abil)
 end
 
 -- One damage line into the current fight and the session total
-local function record(who, cat, dmg, kind, abil)
+local function record(who, cat, dmg, kind, abil, tl_name)
     ui.dbg.lines = ui.dbg.lines + 1;
     local t = now();
     local f = meter.fight;
@@ -396,6 +434,7 @@ local function record(who, cat, dmg, kind, abil)
     add_to(f, who, cat, dmg, kind, abil);
     add_to(meter.total, who, cat, dmg, kind, abil);
     add_to(cf, who, cat, dmg, kind, abil);
+    if meter.FR then pcall(meter.FR.hit, cf, t, who, cat, dmg, kind, tl_name or abil, false, meter.tgt); end   -- (the fight report's timeline; meter.tgt: the monster hit)
 end
 -- One hit a monster landed on someone in your party / alliance (trusts too): into each segment's damage taken
 function meter.record_taken(who, cat, dmg, kind, abil)
@@ -408,6 +447,18 @@ function meter.record_taken(who, cat, dmg, kind, abil)
         seg.taken = seg.taken or new_segment(t);
         add_to(seg.taken, who, cat, dmg, kind, abil);
     end
+    if meter.FR then pcall(meter.FR.hit, cf, t, who, cat, dmg, kind, abil, true); end
+end
+
+-- A cure on someone in the party / alliance: into the fight going on (a cure alone doesn't start or stretch a fight)
+function meter.record_heal(who, amt, spell)
+    local t = now();
+    local segs = { meter.fight, meter.total };
+    if meter.cur and t - meter.cur.last < BREAK and not meter.cur.done_at then segs[#segs + 1] = meter.cur; end
+    for _, seg in pairs(segs) do
+        if seg then seg.heal = seg.heal or new_segment(seg.start); add_to(seg.heal, who, 'Magic', amt, 'hit', spell); end
+    end
+    if meter.FR and segs[3] then pcall(meter.FR.heal, meter.cur, t, who, amt, spell); end
 end
 
 -- Magic accuracy: one spell on one monster, landed or fully resisted (into the current fight and the session total)
@@ -895,13 +946,14 @@ local function parse_action(e)
                 -- its fixed enmity too (Shield Bash 450 / 900, Weapon Bash...), once per action
                 if not ja3_seen then ja3_seen = true; fixed = hate.data and hate.data.abilities[param] or nil; end
             end
+            meter.tgt = target;
             if src and base and is_mob(target, map) then
                 local kind = HIT[m];
                 if kind then meter.note_mob(meter.cur, target, p); end   -- (which monster this fight is about)
                 if kind then record(src.who, base, p, kind, abil);
                 elseif MISS[m] then record(src.who, base, 0, 'miss', abil); end
                 local extra = SC_MSG[ae_m];
-                if extra and ae_p > 0 then record(src.who, extra, ae_p, 'hit', nil); end
+                if extra and ae_p > 0 then record(src.who, extra, ae_p, 'hit', nil, meter.FR and meter.FR.SC[ae_m]); end
                 if cat == 4 and not src.pet then record_macc(src.who, not MRESIST[m]); end
             elseif src == nil and is_mob(actor, map) and map[target] and sp_m == 44 and sp_p > 0 then
                 record(map[target].who, 'Spikes', sp_p, 'hit', nil);   -- your spikes hit the monster
@@ -928,7 +980,10 @@ local function parse_action(e)
                     if SC_MSG[ae_m] and ae_p > 0 then hate.damage(target, src.who, ae_p); end
                     if fixed then local b = hate.bonus(src.who); hate.add(hate.mob(target), src.who, fixed[1] * b, fixed[2] * b); fixed = nil; end
                 elseif map[target] and not map[target].pet then
-                    if cat == 4 and hate.CURE_MSG[m] and p > 0 then hate.cure(src.who, target, p); end
+                    if cat == 4 and hate.CURE_MSG[m] and p > 0 then
+                        hate.cure(src.who, target, p);
+                        pcall(meter.record_heal, src.who, p, abil);   -- (the Heal tab, and the healers' part of the fight report)
+                    end
                     if fixed then local b = hate.bonus(src.who); hate.on_lists(src.who, fixed[1] * b, fixed[2] * b, target); fixed = nil; end
                 end
             elseif src == nil and is_mob(actor, map) and map[target] and not map[target].pet and (cat == 1 or cat == 11) then
@@ -963,10 +1018,14 @@ local function segment()
             ui.demo_seg = seg;
         end
         ui.demo_seg.last = now();
-        return (s.mode == 4) and meter.taken_view(ui.demo_seg) or ui.demo_seg;
+        return (s.mode == 4) and meter.taken_view(ui.demo_seg) or (s.mode == 5) and meter.heal_view(ui.demo_seg) or ui.demo_seg;
     end
-    local base = ui.view or meter.fight;                             -- (a fight picked from the list behind the clock, else everything since Reset)
+    -- (each fight on its own: the one going on, or the last one until the next starts; a fight picked with < > or from the
+    --  list behind the clock; or 'all', everything since Reset)
+    local base;
+    if ui.view == 'all' then base = meter.fight; elseif ui.view then base = ui.view; else base = meter.live(); end
     if s.mode == 4 then return meter.taken_view(base); end
+    if s.mode == 5 then return meter.heal_view(base); end
     return base;
 end
 
@@ -974,7 +1033,8 @@ end
 local function duration(seg)
     if seg == nil then return 1; end
     local t = now();
-    local upto = (t - seg.last >= BREAK) and seg.last or t;
+    if seg.done_at and seg.last > seg.done_at + 1.5 then seg.done_at = nil; end   -- (it went on after the boss died: running again)
+    local upto = (t - seg.last >= BREAK or seg.done_at) and seg.last or t;
     return math.max(1, upto - seg.start - (seg.paused or 0));
 end
 
@@ -1021,6 +1081,7 @@ local function my_dps()
 end
 
 local function reset()
+    meter.file_cur(); meter.cleared = true;                          -- (the meter is empty until the next fight; the fight stays in the list)
     meter.fight, meter.total = nil, new_segment(now());
     hate.mobs = {};
     ui.expanded = {};
@@ -1031,17 +1092,22 @@ function ui.fights_menu(id)
     if imgui.BeginPopup(id) then
         imgui.TextColored(C.muted, 'Show');
         imgui.Separator();
-        if imgui.Selectable('Since Reset (live)', ui.view == nil) then ui.view = nil; ui.expanded = {}; end
-        local list = {};
-        if meter.cur and ((meter.cur.sum or 0) > 0 or (meter.cur.taken and meter.cur.taken.sum or 0) > 0) then list[#list + 1] = meter.cur; end
-        for _, f in ipairs(meter.hist) do list[#list + 1] = f; end
+        if imgui.Selectable('This fight (live)', ui.view == nil) then ui.view = nil; ui.expanded = {}; end
+        if imgui.IsItemHovered() then ui.no_tip('The fight going on; between fights the last one, until the next starts.'); end
+        if imgui.Selectable('Everything since Reset', ui.view == 'all') then ui.view = 'all'; ui.expanded = {}; end
+        local list = meter.encounters();
         if #list == 0 then imgui.TextColored(C.muted, 'No fights yet'); end
+        if #list > 0 and meter.FR then
+            if imgui.Selectable('Fight report...##ym_fr_open') then meter.FR.open((type(ui.view) == 'table') and ui.view or list[1]); end
+            if imgui.IsItemHovered() then ui.no_tip('Damage over time, weapon skills, skillchains, HP and deaths for the fight.'); end
+            imgui.Separator();
+        end
         for i, f in ipairs(list) do
             local live = (f == meter.cur) and (now() - f.last < BREAK);
             local lab = string.format('%s  %s%s##ym_fight%d', meter.label(f), clock_text(duration(f)), live and '  (now)' or '', i);
             if imgui.Selectable(lab, ui.view == f) then ui.view = f; ui.expanded = {}; end
             if imgui.IsItemHovered() then
-                imgui.SetTooltip(string.format('%s dealt  |  %s taken', fmt(f.sum or 0), fmt(f.taken and f.taken.sum or 0)));
+                ui.no_tip(string.format('%s dealt  |  %s taken', fmt(f.sum or 0), fmt(f.taken and f.taken.sum or 0)));
             end
         end
         imgui.EndPopup();
@@ -1160,7 +1226,7 @@ local function report(channel)
     local dur = duration(seg);
     -- No '%' sign: the game rejects a chat line with one ("A command error occurred"). The lines go out one by one
     -- (ui.chat_queue, sent from d3d_present) so the game's chat doesn't drop any for coming too fast.
-    ui.chat_queue = { string.format('/%s [%s] %s  %s %s', channel, (s.mode == 4) and 'Damage Taken' or 'Damage Meter', clock_text(dur), fmt(seg.sum), (s.mode == 4) and 'taken' or 'dmg') };
+    ui.chat_queue = { string.format('/%s [%s] %s  %s %s', channel, ui.word('Damage Meter', 'Damage Taken', 'Healing'), clock_text(dur), fmt(seg.sum), ui.word('dmg', 'taken', 'healed')) };
     for i, a in ipairs(list) do
         if i > 5 then break; end
         -- damage, then accuracy (melee + ranged swings that hit) and magic accuracy (spells that landed), when there are any
@@ -1206,20 +1272,41 @@ function fx.report_menu(id)
         if imgui.Selectable('Party chat') then report('p'); end
         if imgui.Selectable('Linkshell chat') then report('l'); end
         if imgui.Selectable('Linkshell 2 chat') then report('l2'); end
+        if meter.FR then
+            imgui.Separator();
+            if imgui.Selectable('Fight report...##ym_fr_open2') then meter.FR.open(nil); end
+        end
         imgui.EndPopup();
     end
 end
 -- The clock beside the title, with the picked fight's name; a click on it opens the list of fights
 function ui.clock_line(seg)
     local t = clock_text(duration(seg));
-    if ui.view then return t .. '  ' .. meter.label(ui.view); end
+    if ui.view == 'all' then return t .. '  since Reset'; end
+    if type(ui.view) == 'table' then return t .. '  ' .. meter.label(ui.view); end
     return t;
 end
 function ui.clock_click()
     if imgui.IsItemHovered() and not ui.report_open then
-        imgui.SetTooltip(ui.view and 'Showing a past fight. Click to pick another, or go back to live.' or 'Click to look at a past fight (the last 10 are kept).');
+        ui.no_tip(ui.view and 'Showing a past fight. Click to pick another, or go back to live.' or 'Click to look at a past fight (the last 10 are kept).');
     end
     if imgui.IsItemClicked() then imgui.OpenPopup('##ydps_fights'); end
+end
+-- The arrow at the top left: a click opens the list of past encounters (the last 10) to pick one
+function ui.fights_arrow()
+    local h = imgui.GetTextLineHeight();
+    local x, y = imgui.GetCursorScreenPos();
+    imgui.InvisibleButton('##ym_fights_arrow', { h, h });
+    local hov = imgui.IsItemHovered();
+    local open = imgui.IsPopupOpen('##ydps_fights');
+    local c = (hov or open or type(ui.view) == 'table') and C.gold or C.muted;
+    local col = imgui.GetColorU32({ c[1], c[2], c[3], (hov or open) and 1 or 0.8 });
+    local dl = imgui.GetWindowDrawList();
+    local cx, cy, r = x + h * 0.5, y + h * 0.55, h * 0.38;            -- (a small down-pointing triangle)
+    dl:AddTriangleFilled({ cx - r, cy - r * 0.6 }, { cx + r, cy - r * 0.6 }, { cx, cy + r * 0.7 }, col);
+    if hov and not ui.report_open then ui.no_tip('Past encounters: pick one of the last 10'); end
+    if imgui.IsItemClicked() then imgui.OpenPopup('##ydps_fights'); end
+    imgui.SameLine(0, Z(4));
 end
 -- The top line: the view's name (click it to post the meter in chat) and the fight's clock; on the right the view
 -- menu, Enmity, - and X, each as wide as its text
@@ -1237,17 +1324,18 @@ local function draw_header()
     local bw = Z(28);
     local x_close = right - bw;
     local x_min = x_close - bw - Z(2);
-    local enw = text_w('Enmity') + Z(26);
-    local x_enm = x_min - Z(10) - enw;
-    local tkw = text_w('Taken') + Z(26);                             -- the Taken tab: the damage your party took
-    local x_tak = x_enm - Z(6) - tkw;
+    local pkw = text_w('Enmity') + Z(26) + imgui.GetTextLineHeight();   -- the view picker: DPS / Heal / Damage taken / Enmity
+    local x_pk = x_min - Z(10) - pkw;
     local cw = text_w('Reset') + Z(26);                           -- the Reset button
-    local x_cb = x_tak - Z(8) - cw;
-    local need = text_w(title) + ((seg and s.mode ~= 3) and (Z(10) + text_w('00:00')) or 0) + Z(14) + Z(28);   -- (+ the anchor)
-    local two = (ox + need > x_cb);                           -- too narrow: title on a line of its own
+    local x_cb = x_pk - Z(8) - cw;
+    local rpw = text_w('Report') + Z(26);                            -- the Report button: the fight report
+    local x_rp = x_cb - Z(8) - rpw;
+    local need = text_w(title) + ((seg and s.mode ~= 3) and (Z(10) + text_w('00:00') + Z(8) + imgui.GetTextLineHeight()) or 0) + Z(14) + Z(28);   -- (+ the anchor)
+    local two = (ox + need > x_rp);                           -- too narrow: title on a line of its own
     local ty = two and (oy + Z(34)) or (oy + Z(5));
     if two then H = Z(58); end
     imgui.SetCursorPos({ ox, ty });
+    ui.fights_arrow();
     local tcol = fx.lit('col_title', C.gold, 'bright_title');        -- YunaUI > ADDONS: colour + brightness
     if fx.hexcol() then local g = fx.hexcol().gold2; tcol = { g[1], g[2], g[3], 1 }; end   -- (Hex link: its gold)
     if hx_t then                                                     -- (Hex link: the title drawn on the frame; a button over it)
@@ -1257,7 +1345,7 @@ local function draw_header()
             imgui.SetCursorScreenPos({ r[1], r[2] });
             imgui.InvisibleButton('##ym_title', { math.max(1, r[3]), math.max(1, r[4]) });
             if imgui.IsItemHovered() and not ui.report_open then
-                imgui.SetTooltip('Damage Meter\nClick (or right click anywhere) to post the meter in party or linkshell chat.');
+                ui.no_tip('Damage Meter\nClick (or right click anywhere) to post the meter in party or linkshell chat.');
             end
             if imgui.IsItemClicked() then imgui.OpenPopup('##ydps_report'); end
             imgui.SetCursorScreenPos({ cx_, cy_ });
@@ -1268,7 +1356,7 @@ local function draw_header()
     for _, d in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 1, 1 } }) do put_text(tsx + d[1], tsy + d[2], { 0, 0, 0, 0.9 }, title); end
     imgui.TextColored(tcol, title);
     if imgui.IsItemHovered() and not ui.report_open then
-        imgui.SetTooltip('Damage Meter\nClick (or right click anywhere) to post the meter in party or linkshell chat.');
+        ui.no_tip('Damage Meter\nClick (or right click anywhere) to post the meter in party or linkshell chat.');
     end
     if imgui.IsItemClicked() then imgui.OpenPopup('##ydps_report'); end
     if seg and s.mode ~= 3 then imgui.SameLine(0, Z(10)); imgui.TextColored(C.muted, ui.clock_line(seg)); ui.clock_click(); end
@@ -1278,61 +1366,91 @@ local function draw_header()
     fx.report_menu('##ydps_report');
     ui.fights_menu('##ydps_fights');
 
-    imgui.SetCursorPos({ x_cb, oy + Z(3) });                -- RESET: the numbers only start again when you press it
+    if meter.FR then                                                 -- REPORT: the fight report (the latest fight, or the one picked)
+        local rh = Z(24);
+        if x_rp < ox + Z(4) or x_cb < ox + Z(4) then x_rp, rh = right - rpw, Z(22); imgui.SetCursorPos({ x_rp, oy + Z(31) });   -- (no room up top: on the clock's line, at the right)
+        else imgui.SetCursorPos({ x_rp, oy + Z(3) }); end
+        local go = false;
+        if fx.hexcol() then
+            go = fx.chip_button('##ym_frep', 'Report', rpw, rh, fx.hexcol().gold, meter.FR.show[1]);
+        else
+            imgui.PushStyleColor(ImGuiCol_Button, { 0.74, 0.66, 0.95, 0.12 });
+            imgui.PushStyleColor(ImGuiCol_ButtonHovered, { 0.74, 0.66, 0.95, 0.28 });
+            imgui.PushStyleColor(ImGuiCol_ButtonActive, { 0.74, 0.66, 0.95, 0.40 });
+            imgui.PushStyleColor(ImGuiCol_Text, { 0.86, 0.82, 1.0, 1 });
+            go = imgui.Button('Report##ym_frep', { rpw, rh });
+            imgui.PopStyleColor(4);
+        end
+        if go then
+            if meter.FR.show[1] then meter.FR.show[1] = false;
+            else meter.FR.open((type(ui.view) == 'table') and ui.view or meter.live()); end
+        end
+        if imgui.IsItemHovered() then ui.no_tip('Fight report: damage over time, weapon skills, skillchains, HP and deaths (the last 10 fights).'); end
+    end
+    local rsh = Z(24);                                               -- RESET: the numbers only start again when you press it
+    if x_cb < ox + Z(4) then rsh = Z(22); imgui.SetCursorPos({ right - rpw - Z(8) - cw, oy + Z(31) });   -- (no room up top: beside Report, below)
+    else imgui.SetCursorPos({ x_cb, oy + Z(3) }); end
     if fx.hexcol() then
-        if fx.chip_button('##ym_reset', 'Reset', cw, Z(24), fx.hexcol().gold, false) then reset(); end
+        if fx.chip_button('##ym_reset', 'Reset', cw, rsh, fx.hexcol().gold, false) then reset(); end
     else
     imgui.PushStyleColor(ImGuiCol_Button, { 0.74, 0.66, 0.95, 0.12 });
     imgui.PushStyleColor(ImGuiCol_ButtonHovered, { 0.74, 0.66, 0.95, 0.28 });
     imgui.PushStyleColor(ImGuiCol_ButtonActive, { 0.74, 0.66, 0.95, 0.40 });
     imgui.PushStyleColor(ImGuiCol_Text, { 0.86, 0.82, 1.0, 1 });
-    if imgui.Button('Reset##ym_reset', { cw, Z(24) }) then reset(); end
+    if imgui.Button('Reset##ym_reset', { cw, rsh }) then reset(); end
     imgui.PopStyleColor(4);
     end
     if imgui.IsItemHovered() then
         local dur = duration(seg);
-        imgui.SetTooltip(string.format('Clear every number and start again.%s',
+        ui.no_tip(string.format('Clear every number and start again.%s',
             seg and string.format('\nNow: %s  |  %s dmg  |  party %s DPS', clock_text(dur), fmt(seg.sum), fmt(seg.sum / dur)) or ''));
     end
 
-    local ton = s.mode == 4;                                         -- TAKEN: lit while open; a second click goes back
-    imgui.SetCursorPos({ x_tak, oy + Z(3) });
+    -- VIEW: one button with the open view's name; a click opens the list to pick DPS, Heal, Damage taken or Enmity
+    local VIEWS = { { 1, 'DPS', 'Damage: what each of you dealt, and the damage per second.', { 1.0, 0.72, 0.30 } },
+                    { 5, 'Heal', 'Healing: the HP each of you gave back to the party with cures.', { 0.45, 0.85, 0.6 } },
+                    { 4, 'Damage taken', 'Damage taken: what the monsters did to each of you.', { 0.55, 0.62, 1.0 } },
+                    { 3, 'Enmity', 'Estimated enmity on your target: who the monster is attacking right now.', { 1.0, 0.36, 0.62 } } };
+    local cv = VIEWS[1];
+    for _, v in ipairs(VIEWS) do if v[1] == s.mode then cv = v; end end
+    local short = (cv[1] == 4) and 'Taken' or cv[2];
+    imgui.SetCursorPos({ x_pk, oy + Z(3) });
+    local pk_x, pk_y = imgui.GetCursorScreenPos();
+    local c3 = cv[4];
+    local clicked;
     if fx.hexcol() then
-        if fx.chip_button('##ym_taken', 'Taken', tkw, Z(24), fx.hexcol().azure, ton) then ui.toggle_taken(); end
+        clicked = fx.chip_button('##ym_view', short, pkw, Z(24), fx.hexcol().azure, true);
     else
-    imgui.PushStyleColor(ImGuiCol_Button, ton and { 0.55, 0.62, 1.0, 0.55 } or { 0.55, 0.62, 1.0, 0.12 });
-    imgui.PushStyleColor(ImGuiCol_ButtonHovered, ton and { 0.55, 0.62, 1.0, 0.70 } or { 0.55, 0.62, 1.0, 0.25 });
-    imgui.PushStyleColor(ImGuiCol_ButtonActive, { 0.55, 0.62, 1.0, 0.80 });
-    imgui.PushStyleColor(ImGuiCol_Text, ton and { 1, 1, 1, 1 } or { 0.78, 0.82, 1.0, 1 });
-    if imgui.Button('Taken##ym_taken', { tkw, Z(24) }) then ui.toggle_taken(); end
+    imgui.PushStyleColor(ImGuiCol_Button, { c3[1], c3[2], c3[3], 0.40 });
+    imgui.PushStyleColor(ImGuiCol_ButtonHovered, { c3[1], c3[2], c3[3], 0.60 });
+    imgui.PushStyleColor(ImGuiCol_ButtonActive, { c3[1], c3[2], c3[3], 0.75 });
+    imgui.PushStyleColor(ImGuiCol_Text, { 1, 1, 1, 1 });
+    clicked = imgui.Button(short .. '##ym_view', { pkw, Z(24) });
     imgui.PopStyleColor(4);
     end
-    if imgui.IsItemHovered() then
-        imgui.SetTooltip('Damage taken: what the monsters did to each of you\n(melee, ranged, spells, TP moves).');
+    do                                                               -- (the little down arrow at the button's right end)
+        local h = imgui.GetTextLineHeight();
+        local cx, cy, r = pk_x + pkw - Z(16), pk_y + Z(12), h * 0.24;
+        imgui.GetWindowDrawList():AddTriangleFilled({ cx - r, cy - r * 0.5 }, { cx + r, cy - r * 0.5 }, { cx, cy + r * 0.6 }, imgui.GetColorU32({ 1, 1, 1, 0.9 }));
     end
-
-    local on = s.mode == 3;                                   -- ENMITY: lit while open; a second click goes back
-    imgui.SetCursorPos({ x_enm, oy + Z(3) });
-    if fx.hexcol() then
-        if fx.chip_button('##ym_hate', 'Enmity', enw, Z(24), fx.hexcol().azure, on) then ui.toggle_hate(); end
-    else
-    imgui.PushStyleColor(ImGuiCol_Button, on and { 1.0, 0.36, 0.62, 0.55 } or { 1.0, 0.36, 0.62, 0.12 });
-    imgui.PushStyleColor(ImGuiCol_ButtonHovered, on and { 1.0, 0.36, 0.62, 0.70 } or { 1.0, 0.36, 0.62, 0.25 });
-    imgui.PushStyleColor(ImGuiCol_ButtonActive, { 1.0, 0.36, 0.62, 0.80 });
-    imgui.PushStyleColor(ImGuiCol_Text, on and { 1, 1, 1, 1 } or { 1.0, 0.70, 0.82, 1 });
-    if imgui.Button('Enmity##ym_hate', { enw, Z(24) }) then ui.toggle_hate(); end
-    imgui.PopStyleColor(4);
-    end
-    if imgui.IsItemHovered() then
-        imgui.SetTooltip('Estimated enmity on your target (or the last monster fought).\nShows who the monster is attacking right now.');
+    if imgui.IsItemHovered() and not imgui.IsPopupOpen('##ydps_views') then ui.no_tip(cv[3] .. '\nClick to pick another view.'); end
+    if clicked then imgui.OpenPopup('##ydps_views'); end
+    if imgui.BeginPopup('##ydps_views') then
+        for _, v in ipairs(VIEWS) do
+            imgui.PushStyleColor(ImGuiCol_Text, { v[4][1], v[4][2], v[4][3], 1 });
+            if imgui.Selectable(v[2] .. '##ym_v' .. v[1], s.mode == v[1]) then ui.set_tab(v[1]); end
+            imgui.PopStyleColor(1);
+            if imgui.IsItemHovered() then ui.no_tip(v[3]); end
+        end
+        imgui.EndPopup();
     end
 
     imgui.SetCursorPos({ x_min, oy + Z(3) });
     if fx.icon_button('##ym_min', '-', { bw, Z(24) }) then s.minimized, ui.place = true, true; settings.save('dps'); end
-    if imgui.IsItemHovered() then imgui.SetTooltip('Shrink to the top 3'); end
+    if imgui.IsItemHovered() then ui.no_tip('Shrink to the top 3'); end
     imgui.SetCursorPos({ x_close, oy + Z(3) });
     if fx.icon_button('##ym_close', 'x', { bw, Z(24) }) then ui.open[1] = false; s.visible = false; settings.save('dps'); end
-    if imgui.IsItemHovered() then imgui.SetTooltip('Hide (type /dps to bring it back)'); end
+    if imgui.IsItemHovered() then ui.no_tip('Hide (type /dps to bring it back)'); end
 
     imgui.SetCursorPos({ ox, oy + H });
     local x, y = imgui.GetCursorScreenPos();
@@ -1575,7 +1693,7 @@ local function draw_rows()
         local hov = imgui.IsItemHovered();
         if imgui.IsItemClicked() then ui.expanded[a.name] = not ui.expanded[a.name]; end
         if hov then
-            imgui.SetTooltip(string.format('%s %s\n%s', fmt(a.total / dur), (s.mode == 4) and 'taken a second' or 'DPS', ui.expanded[a.name] and 'Click to hide the details' or 'Click for the details'));
+            imgui.SetTooltip(string.format('%s %s\n%s', fmt(a.total / dur), ui.word('DPS', 'taken a second', 'healed a second'), ui.expanded[a.name] and 'Click to hide the details' or 'Click for the details'));
             DL.RF(dl, x - Z(4), y - Z(2), x + W + Z(4), y + h - Z(2), U4(1, 1, 1, 0.05), Z(4));
         end
         local left = string.format('%d. %s', i, a.name or '?');
@@ -1593,7 +1711,7 @@ local function draw_rows()
     imgui.SetWindowFontScale(0.8);
     local x, y = imgui.GetCursorScreenPos();
     local pw = text_w('100.0%') / 0.8 + Z(14);                 -- (this line is drawn smaller: same column as the rows)
-    local foot_ = (s.mode == 4) and 'TAKEN' or 'DAMAGE';
+    local foot_ = ui.word('DAMAGE', 'TAKEN', 'HEALED');
     put_text(x + W - pw - text_w(foot_), y + 2, C.muted, foot_);
     put_text(x + W - text_w('SHARE'), y + 2, C.muted, 'SHARE');
     put_text(x, y + 2, C.muted, 'click a name for details');
@@ -1876,7 +1994,7 @@ local function draw_mini_win(o)
         do
             local bx, by = imgui.GetCursorScreenPos();
             imgui.SetWindowFontScale(0.85);
-            local label = o.cols and 'ENMITY' or ((s.mode == 4) and 'DAMAGE TAKEN' or 'DAMAGE');   -- (the Taken tab: its own title, as the open meter's)
+            local label = o.cols and 'ENMITY' or ui.word('DAMAGE', 'DAMAGE TAKEN', 'HEALING');   -- (the Taken tab: its own title, as the open meter's)
             local bw, bh = text_w(label) + Z(4), imgui.GetTextLineHeight() + Z(4);
             if imgui.InvisibleButton('##ym_open' .. o.id, { bw, bh }) then o.restore(); end
             local hov = imgui.IsItemHovered();
@@ -1991,7 +2109,8 @@ local function draw_mini()
         list = enm and hate_top5() or sorted_actors(segment()), rows = enm and 5 or 3,
         cols = enm, width = enm and Z(250) or nil,
         empty = nil, hov = 'mini_hov',                       -- (nothing written when there's no damage yet)
-        tip = (s.mode == 4) and string.format('Damage taken - you %s a second\nClick to open, drag to move', fmt(my_dps()))
+        tip = (s.mode == 5) and string.format('Healing - you %s a second\nClick to open, drag to move', fmt(my_dps()))
+            or (s.mode == 4) and string.format('Damage taken - you %s a second\nClick to open, drag to move', fmt(my_dps()))
             or string.format('Damage Meter - %s DPS\nClick to open, drag to move', fmt(my_dps())),
         moved = function(x, y) s.x, s.y = x, y; end,
         restore = function() s.minimized, ui.place = false, true; settings.save('dps'); end });
@@ -2011,6 +2130,15 @@ end
 local function draw_ui()
     if YUI_MAPCOVER then return; end                                 -- (the game's Map is open: nothing over it)
     local fp = false;
+    if meter.FR and meter.FR.show[1] then                            -- (the fight report: its own window, open or not the meter)
+        local nc, nv = push_theme();
+        local fp2 = push_font();
+        local ok, err = pcall(meter.FR.draw);
+        if not ok then pcall(YUI_ERRLOG, 'fight report', err); meter.FR.show[1] = false; end
+        if fp2 then imgui.PopFont(); end
+        imgui.PopStyleVar(nv);
+        imgui.PopStyleColor(nc);
+    end
     if ui.open[1] then
         update_scale();
         local nc, nv = push_theme();
@@ -2040,6 +2168,7 @@ local function show_help(loaded)
         '/dps min  -  shrink it to the top 3 and back (or click - / the top 3)',
         '/dps damage | enmity  -  switch view (also the Enmity tab)',
         '/dps reset  -  clear every number',
+        '/dps fights  -  the fight report: damage over time, weapon skills, skillchains, HP and deaths',
         '/dps report [p | l | l2 | s | echo]  -  post the top 5 in party, linkshell... (or click DAMAGE at the top)',
         '/dps log  -  record an enmity log to send Yunas (again to stop and save)',
         '/dps help  -  this list',
@@ -2080,6 +2209,7 @@ ashita.events.register('d3d_present', 'ym_present', function()
     end
     local f = meter.fight;
     pcall(hate.tick);
+    if meter.FR and meter.cur then pcall(meter.FR.tick, meter.cur, now(), BREAK); end
     if lg.f and now() - lg.snap_t > 10 and fighting() then lg.snap_t = now(); pcall(lg.snapshot, hate.focus(), 'every 10s'); end
     send_chat_queue();
     if YUI_PRES and not YUI_PRES.dps then return; end                 -- (YunaUI's guide: only the slide's own pieces show)
@@ -2107,7 +2237,14 @@ ashita.events.register('packet_in', 'ym_packet_in', function(e)
             local m = u(0x18, 2);
             if m == 6 or m == 20 or m == 97 or m == 113 or m == 406 or m == 605 or m == 646 then
                 if lg.f then lg.w(string.format('DEATH msg %d  %s', m, hex(u(0x08, 4)))); end
+                if meter.FR then                                     -- (a party member fell: into the fight report)
+                    local map = party_map();
+                    local hit = map[u(0x08, 4)] or ((m == 20 or m == 97 or m == 113) and map[u(0x04, 4)]) or nil;
+                    if hit and not hit.pet and meter.cur then meter.FR.death(meter.cur, now(), hit.who.name); end
+                end
                 hate.mobs[u(0x08, 4)] = nil;
+                pcall(meter.mob_died, u(0x08, 4));
+                if m == 20 or m == 97 or m == 113 then pcall(meter.mob_died, u(0x04, 4)); end
             end
         end);
     end
@@ -2135,6 +2272,15 @@ ashita.events.register('command', 'ym_command', function(e)
         settings.save('dps');
     elseif sub == 'fight' or sub == 'current' or sub == 'total' or sub == 'damage' then
         s.mode = 1; settings.save('dps');
+    elseif sub == 'link' then
+        if meter.FR then meter.FR.link(args[3]); end
+    elseif sub == 'web' then                                         -- (/dps web test | live: which site Fight logs talks to)
+        local w = (args[3] or ''):lower();
+        if w == 'test' then s.web_test = true; elseif w == 'live' then s.web_test = nil; end
+        if w == 'test' or w == 'live' then s.web_key = nil; settings.save('dps'); end   -- (each site has its own login: link again there)
+        msg('Fight logs site: ' .. (meter.FR and meter.FR.base() or '?') .. ((w == 'test' or w == 'live') and '  (type /yui link CODE again for it)' or '  (/dps web test | live)'));
+    elseif sub == 'fights' or sub == 'review' then
+        if meter.FR then if (args[3] or ''):lower() == 'demo' then meter.FR.demo(); else meter.FR.open(nil); end end
     elseif sub == 'enmity' or sub == 'hate' then
         ui.toggle_hate();
     elseif sub == 'bright' and tonumber(args[4]) then
@@ -2195,7 +2341,25 @@ ashita.events.register('command', 'ym_command', function(e)
 end);
 
 -- For YunaUI's DAMAGE METER tab: the settings, saving, and the few things that need more than a saved value
+do                                                                   -- (the fight report: fightreport.lua, given the meter's ImGui, colours and helpers)
+    local ok, FR = pcall(require, 'fightreport');
+    if ok and type(FR) == 'table' then
+        meter.FR = FR;
+        FR.init({ imgui = imgui, C = C, JOBS = JOBS, U4 = U4, DL = DL, fmt = fmt, clock_text = clock_text, text_w = text_w,
+                  put_text = put_text, ghost = ghost_button, label = meter.label, now = now, BREAK = BREAK, msg = msg,
+                  settings = function() return s; end, save = function() settings.save('dps'); end,
+                  fights = function()
+                      local l = {};
+                      if meter.cur and ((meter.cur.sum or 0) > 0 or (meter.cur.taken and meter.cur.taken.sum or 0) > 0) then l[#l + 1] = meter.cur; end
+                      for _, f in ipairs(meter.hist) do l[#l + 1] = f; end
+                      return l;
+                  end });
+    elseif not ok then pcall(YUI_ERRLOG, 'load fightreport', FR); end
+end
 YUI_DPS = {
+    fight_report = function() if meter.FR then meter.FR.open(nil); end end,
+    web_link = function(code) if meter.FR then meter.FR.link(code); end end,
+    FR = function() return meter.FR; end,                             -- (the fight report itself: for tests)   -- (/yui link CODE: yunaui.com's Log in)
     get = function() return s; end,                                  -- (s can be replaced when the file changes)
     rect = function() if ui.ww and ui.wh then return { s.x, s.y, ui.ww, ui.wh }; end return nil; end,   -- (its window as drawn: the guide's picture)
     save = function() settings.save('dps'); end,

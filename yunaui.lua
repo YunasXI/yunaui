@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.80';
+addon.version = '1.1.81';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -19439,7 +19439,7 @@ local function draw_window()
             if C.xm_season and C.xm_season() then
                 section('CHRISTMAS');
                 if cfg.xmas == nil then cfg.xmas = true; end
-                row_switch('##yui_xmas', 'Christmas look', 'xmas', 'On (until 2 January 2027): this panel and the minimap\'s frame dressed for Christmas, and a countdown with fireworks on New Year\'s Eve. Off: the normal look.');
+                row_switch('##yui_xmas', 'Christmas look', 'xmas', 'On (until 2 January 2027): this panel, the chat and the AFK screen dressed for Christmas, and a countdown with fireworks on New Year\'s Eve. Off: the normal look.');
                 hint('/yui xmas shows the Christmas card again.');
             end
             section('AFK SCREEN');                                   -- (the game dimmed while you're away: the time, your tells and invites)
@@ -25649,6 +25649,7 @@ ashita.events.register('command', 'yui_command', function(e)
             msg('New Year preview: 30 seconds to midnight. /addon reload yunaui to end it.');
         else C.XM.force, C.XM.t0 = true, nil; end
     elseif sub == 'thanks' then C.TY.force, C.TY.t0 = true, nil;                    -- (/yui thanks: the thank-you card again)
+    elseif sub == 'link' then if YUI_DPS and YUI_DPS.web_link then YUI_DPS.web_link(args[3]); end   -- (/yui link CODE: log in on yunaui.com with this character)
     elseif sub == 'afk' then pcall(C.afk_toggle);                                         -- (/yui afk: the AFK screen on or off)
     elseif sub == 'screen' then                                      -- (every screen size YunaUI is told, and the macro bar's place and size: for a player's
         local out_, msg0_ = {}, msg;                                 -- (said in the chat, and copied: the chat may be the thing that's off the screen)
