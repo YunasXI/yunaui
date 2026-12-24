@@ -1,4 +1,5 @@
-// yunaui.com: serves the static site and keeps the shared heart counter.
+// yunaui.com: serves the static site, keeps the shared heart counter and runs FIGHT LOGS (src/fightlogs.js).
+export { FightLogs } from "./fightlogs.js";
 export class Likes {
   constructor(state) {
     this.sql = state.storage.sql;
@@ -30,6 +31,12 @@ export default {
       const stub = env.LIKES.get(env.LIKES.idFromName("global"));
       const res = await stub.fetch("https://likes/?id=" + (await visitorId(req)), { method: req.method });
       return new Response(res.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+    if (url.pathname.startsWith("/api/fl/")) {                       // FIGHT LOGS: everything in one place
+      const stub = env.FIGHTLOGS.get(env.FIGHTLOGS.idFromName("global"));
+      const h = new Headers(req.headers);
+      h.set("x-yfl-ip", req.headers.get("CF-Connecting-IP") || "local");
+      return stub.fetch(new Request(req.url, { method: req.method, headers: h, body: (req.method === "GET" || req.method === "HEAD") ? undefined : req.body }));
     }
     return env.ASSETS.fetch(req);
   }

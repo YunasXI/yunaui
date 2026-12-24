@@ -4,6 +4,6 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "assets": { "directory": "./docs", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "durable_objects": { "bindings": [{ "name": "LIKES", "class_name": "Likes" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Likes"] }]
+  "durable_objects": { "bindings": [{ "name": "LIKES", "class_name": "Likes" }, { "name": "FIGHTLOGS", "class_name": "FightLogs" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Likes"] }, { "tag": "v2", "new_sqlite_classes": ["FightLogs"] }]
 }

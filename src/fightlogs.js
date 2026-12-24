@@ -1,0 +1,358 @@
+// yunaui.com FIGHT LOGS: characters, linkshells and fight logs uploaded from YunaUI's fight report.
+// One Durable Object (SQLite) holds everything. Log in = with your character: the site shows a code, you type
+// /yui link CODE in game, YunaUI sends it with your character, server and linkshells; the page is then logged in,
+// and YunaUI keeps an upload key of its own. No passwords, no emails.
+//
+// Privacy: the uploader's own numbers always show. Other players show as "Party member (JOB)" unless they have
+// linked their character too and allowed their name (Show my name in other people's logs). Trusts show by name.
+// Each log is public, linkshell only or private, and its uploader can delete it.
+
+const DAY = 86400000;
+const MAX_LOG = 1_500_000;                                          // (bytes of one upload)
+const SERVERS = ["CatsEyeXI"];
+const JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"];
+
+function rnd(n, abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") {
+  const b = new Uint8Array(n); crypto.getRandomValues(b);
+  return [...b].map(x => abc[x % abc.length]).join("");
+}
+const tok = () => rnd(40, "abcdefghijklmnopqrstuvwxyz0123456789");
+const clean = (s, n = 40) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
+const json = (d, status = 200, h = {}) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...h } });
+const err = (m, status = 400) => json({ error: m }, status);
+function cookie(req, name) {
+  const m = (req.headers.get("cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+  return m ? m[1] : null;
+}
+
+export class FightLogs {
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS chars (id INTEGER PRIMARY KEY, name TEXT, server TEXT, job INTEGER, created INTEGER, seen INTEGER,
+        upkey TEXT UNIQUE, show_name INTEGER DEFAULT 0, UNIQUE(name, server));
+      CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, char_id INTEGER, created INTEGER);
+      CREATE TABLE IF NOT EXISTS codes (code TEXT PRIMARY KEY, poll TEXT UNIQUE, created INTEGER, char_id INTEGER);
+      CREATE TABLE IF NOT EXISTS ls (id INTEGER PRIMARY KEY, name TEXT, server TEXT, created INTEGER, UNIQUE(name, server));
+      CREATE TABLE IF NOT EXISTS ls_members (ls_id INTEGER, char_id INTEGER, seen INTEGER, PRIMARY KEY(ls_id, char_id));
+      CREATE TABLE IF NOT EXISTS logs (id TEXT PRIMARY KEY, char_id INTEGER, server TEXT, mob TEXT, dur REAL, total INTEGER, dps REAL,
+        my_dps REAL, my_job INTEGER, members INTEGER, best_ws INTEGER, best_ws_name TEXT, deaths INTEGER, created INTEGER, fought INTEGER,
+        vis TEXT, ls_id INTEGER, data TEXT);
+      CREATE INDEX IF NOT EXISTS logs_created ON logs(created);
+      CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER, t INTEGER);
+    `);
+    for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT"]) {          // (added later: the uploader's own best weapon skill)
+      try { this.sql.exec("ALTER TABLE logs ADD COLUMN " + c); } catch (e) {}
+    }
+  }
+  one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0] || null; }
+  all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
+
+  limit(key, n, ms) {                                               // (true = too many: n per ms per key)
+    const now = Date.now();
+    const r = this.one("SELECT n, t FROM hits WHERE k = ?", key);
+    if (!r || now - r.t > ms) { this.sql.exec("INSERT OR REPLACE INTO hits (k, n, t) VALUES (?, 1, ?)", key, now); return false; }
+    if (r.n >= n) return true;
+    this.sql.exec("UPDATE hits SET n = n + 1 WHERE k = ?", key);
+    return false;
+  }
+  me(req) {
+    const t = cookie(req, "yfl");
+    if (!t) return null;
+    const s = this.one("SELECT char_id, created FROM sessions WHERE token = ?", t);
+    if (!s || Date.now() - s.created > 120 * DAY) return null;
+    return this.one("SELECT id, name, server, job, show_name FROM chars WHERE id = ?", s.char_id);
+  }
+  lsOf(charId) {
+    return this.all("SELECT ls.id, ls.name FROM ls JOIN ls_members m ON m.ls_id = ls.id WHERE m.char_id = ? ORDER BY ls.name", charId);
+  }
+  canSee(log, me) {
+    if (log.vis === "public") return true;
+    if (!me) return false;
+    if (me.id === log.char_id) return true;
+    if (log.vis === "ls" && log.ls_id) return !!this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", log.ls_id, me.id);
+    return false;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const p = url.pathname.replace(/^\/api\/fl/, "");
+    const ip = req.headers.get("x-yfl-ip") || "?";
+    const m = req.method;
+    try {
+      // ---- logging in with your character
+      if (p === "/login/start" && m === "POST") {
+        if (this.limit("start:" + ip, 20, 3600e3)) return err("Too many tries, wait a bit.", 429);
+        this.sql.exec("DELETE FROM codes WHERE created < ?", Date.now() - 15 * 60e3);
+        const code = "YUNA-" + rnd(4), poll = tok();
+        this.sql.exec("INSERT INTO codes (code, poll, created) VALUES (?, ?, ?)", code, poll, Date.now());
+        return json({ code, poll });
+      }
+      if (p === "/login/poll" && m === "GET") {
+        const r = this.one("SELECT code, char_id, created FROM codes WHERE poll = ?", url.searchParams.get("id") || "");
+        if (!r || Date.now() - r.created > 15 * 60e3) return json({ done: false, expired: true });
+        if (!r.char_id) return json({ done: false });
+        const t = tok();
+        this.sql.exec("INSERT INTO sessions (token, char_id, created) VALUES (?, ?, ?)", t, r.char_id, Date.now());
+        this.sql.exec("DELETE FROM codes WHERE code = ?", r.code);
+        return json({ done: true }, 200, { "set-cookie": `yfl=${t}; Path=/; Max-Age=${120 * 86400}; HttpOnly; Secure; SameSite=Lax` });
+      }
+      if (p === "/logout" && m === "POST") {
+        const t = cookie(req, "yfl");
+        if (t) this.sql.exec("DELETE FROM sessions WHERE token = ?", t);
+        return json({ ok: true }, 200, { "set-cookie": "yfl=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" });
+      }
+      if (p === "/me" && m === "GET") {
+        const me = this.me(req);
+        if (!me) return json({ me: null });
+        return json({ me: { ...me, job: JOBS[me.job] || "", ls: this.lsOf(me.id) } });
+      }
+      if (p === "/me" && m === "POST") {
+        const me = this.me(req);
+        if (!me) return err("Log in first.", 401);
+        const b = await req.json();
+        if (typeof b.show_name === "boolean") this.sql.exec("UPDATE chars SET show_name = ? WHERE id = ?", b.show_name ? 1 : 0, me.id);
+        return json({ ok: true });
+      }
+
+      // ---- from the game (YunaUI)
+      if (p === "/game/link" && m === "POST") {
+        if (this.limit("link:" + ip, 30, 3600e3)) return err("Too many tries, wait a bit.", 429);
+        const b = await req.json();
+        const code = clean(b.code, 12).toUpperCase();
+        const name = clean(b.name, 16), server = clean(b.server, 24);
+        if (!/^[A-Za-z]{3,15}$/.test(name)) return err("That character name doesn't look right.");
+        if (!SERVERS.includes(server)) return err("Unknown server.");
+        const c = this.one("SELECT code, created, char_id FROM codes WHERE code = ?", code);
+        if (!c || Date.now() - c.created > 15 * 60e3) return err("That code is wrong or too old: get a new one on yunaui.com.");
+        let ch = this.one("SELECT id, upkey FROM chars WHERE name = ? AND server = ?", name, server);
+        const now = Date.now();
+        if (!ch) {
+          this.sql.exec("INSERT INTO chars (name, server, job, created, seen, upkey) VALUES (?, ?, ?, ?, ?, ?)", name, server, b.job | 0, now, now, tok());
+          ch = this.one("SELECT id, upkey FROM chars WHERE name = ? AND server = ?", name, server);
+        }
+        this.sql.exec("UPDATE chars SET job = ?, seen = ?, upkey = ? WHERE id = ?", b.job | 0, now, tok(), ch.id);   // (a new key each link: an old one stops working)
+        this.syncLs(ch.id, server, Array.isArray(b.linkshells) ? b.linkshells : []);
+        this.sql.exec("UPDATE codes SET char_id = ? WHERE code = ?", ch.id, code);
+        const key = this.one("SELECT upkey FROM chars WHERE id = ?", ch.id).upkey;
+        return json({ ok: true, key, name, server });
+      }
+      if (p === "/game/upload" && m === "POST") {
+        const key = req.headers.get("x-yuna-key") || "";
+        const ch = key && this.one("SELECT id, name, server FROM chars WHERE upkey = ?", key);
+        if (!ch) return err("Link your character first: yunaui.com/logs, Log in.", 401);
+        if (this.limit("up:" + ch.id, 30, 3600e3)) return err("That's a lot of uploads: wait a bit.", 429);
+        let raw = await req.text();
+        if (raw.length > MAX_LOG) return err("That fight is too big to upload.", 413);
+        const f = JSON.parse(raw);
+        const arr = v => Array.isArray(v) ? v : [];                   // (YunaUI writes an empty list as {})
+        f.ev = arr(f.ev); f.members = arr(f.members); f.deaths = arr(f.deaths); f.linkshells = arr(f.linkshells);
+        if (!f.hp || typeof f.hp !== "object" || Array.isArray(f.hp)) f.hp = {};
+        const s = this.summary(f, ch);
+        if (!s) return err("That fight has no damage in it.");
+        const vis = ["public", "ls", "private"].includes(f.vis) ? f.vis : "public";
+        let lsId = null;
+        raw = JSON.stringify(f);
+        this.syncLs(ch.id, ch.server, f.linkshells);
+        if (vis === "ls" && f.linkshells && f.linkshells[0]) {
+          const l = this.one("SELECT id FROM ls WHERE name = ? AND server = ?", clean(f.linkshells[0]), ch.server);
+          lsId = l ? l.id : null;
+        }
+        const id = rnd(8, "abcdefghijkmnpqrstuvwxyz23456789");
+        this.sql.exec(`INSERT INTO logs (id, char_id, server, mob, dur, total, dps, my_dps, my_job, members, best_ws, best_ws_name, deaths, created, fought, vis, ls_id, data, my_ws, my_ws_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, ch.id, ch.server, s.mob, s.dur, s.total, s.dps, s.my_dps, s.my_job, s.members, s.best_ws, s.best_ws_name, s.deaths,
+          Date.now(), (f.fought | 0) * 1000 || Date.now(), vis, lsId, raw, s.my_ws, s.my_ws_name);
+        return json({ ok: true, id, url: "/logs/?log=" + id });
+      }
+
+      // ---- reading
+      if (p === "/logs" && m === "GET") {
+        const me = this.me(req);
+        const q = url.searchParams;
+        const where = [], args = [];
+        if (q.get("mine") === "1" && me) { where.push("l.char_id = ?"); args.push(me.id); }
+        else if (q.get("ls")) {
+          const lsId = q.get("ls") | 0;
+          const inLs = me && this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", lsId, me.id);
+          // (the linkshell's members' public logs, and to its members also the ones shared with the linkshell)
+          where.push("(l.char_id IN (SELECT char_id FROM ls_members WHERE ls_id = ?) AND (l.vis = 'public'" + (inLs ? " OR (l.vis = 'ls' AND l.ls_id = ?)" : "") + "))");
+          args.push(lsId); if (inLs) args.push(lsId);
+        } else where.push("l.vis = 'public'");
+        if (q.get("server")) { where.push("l.server = ?"); args.push(clean(q.get("server"))); }
+        if (q.get("job")) { const j = JOBS.indexOf(String(q.get("job")).toUpperCase()); if (j > 0) { where.push("l.my_job = ?"); args.push(j); } }
+        if (q.get("mob")) { where.push("l.mob LIKE ?"); args.push("%" + clean(q.get("mob")).replace(/[%_]/g, "") + "%"); }
+        if (q.get("before")) { where.push("l.created < ?"); args.push(q.get("before") | 0); }
+        const rows = this.all(`SELECT l.id, l.mob, l.dur, l.total, l.dps, l.my_dps, l.my_job, l.members, l.best_ws, l.best_ws_name, l.deaths, l.created,
+            l.fought, l.vis, l.server, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
+        rows.forEach(r => r.my_job = JOBS[r.my_job] || "");
+        return json({ logs: rows });
+      }
+      const lm = p.match(/^\/logs\/([a-z0-9]{8})$/);
+      if (lm) {
+        const me = this.me(req);
+        const log = this.one("SELECT l.*, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE l.id = ?", lm[1]);
+        if (!log || !this.canSee(log, me)) return err("This log doesn't exist or isn't shared with you.", 404);
+        const mine = me && me.id === log.char_id;
+        if (m === "DELETE") {
+          if (!mine) return err("Only its uploader can delete it.", 403);
+          this.sql.exec("DELETE FROM logs WHERE id = ?", log.id);
+          return json({ ok: true });
+        }
+        if (m === "POST") {
+          if (!mine) return err("Only its uploader can change it.", 403);
+          const b = await req.json();
+          if (["public", "ls", "private"].includes(b.vis)) this.sql.exec("UPDATE logs SET vis = ? WHERE id = ?", b.vis, log.id);
+          return json({ ok: true });
+        }
+        const f = JSON.parse(log.data);
+        const sc = this.scored(0);
+        const mysc = this.one(`SELECT score FROM (${sc.sql}) WHERE id = ?`, ...sc.args, log.id);
+        return json({ id: log.id, who: log.who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought,
+                      score: mysc ? mysc.score : null, job: JOBS[log.my_job] || "",
+                      ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, fight: this.privacy(f, log) });
+      }
+      const lsm = p.match(/^\/ls\/(\d+)$/);
+      if (lsm && m === "GET") {
+        const me = this.me(req);
+        const l = this.one("SELECT id, name, server, created FROM ls WHERE id = ?", lsm[1] | 0);
+        if (!l) return err("No such linkshell.", 404);
+        const mem = this.all("SELECT c.name, c.job, c.show_name FROM ls_members m JOIN chars c ON c.id = m.char_id WHERE m.ls_id = ? ORDER BY c.name", l.id);
+        const inLs = me && this.one("SELECT 1 FROM ls_members WHERE ls_id = ? AND char_id = ?", l.id, me.id);
+        return json({ ...l, count: mem.length, member: !!inLs,
+                      members: mem.filter(x => x.show_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "" })) });
+      }
+      // ---- leaderboards: only the uploader's own numbers, only public logs, fights of 30 s or more, each character once (their best)
+      if (p === "/boards" && m === "GET") {
+        const q = url.searchParams;
+        const kind = q.get("kind") || "dps";
+        const where = ["l.vis = 'public'", "l.dur >= 30"], args = [];
+        const j = JOBS.indexOf(String(q.get("job") || "").toUpperCase());
+        if (j > 0) { where.push("l.my_job = ?"); args.push(j); }
+        if (q.get("mob")) { where.push("l.mob = ?"); args.push(clean(q.get("mob"))); }
+        const since = { week: 7, month: 30 }[q.get("since")];
+        if (since) { where.push("l.created >= ?"); args.push(Date.now() - since * DAY); }
+        if (q.get("server")) { where.push("l.server = ?"); args.push(clean(q.get("server"))); }
+        if (kind === "score" || kind === "ls") {
+          const cs = this.charScores(since, kind === "score" ? j : 0);
+          if (kind === "score") {
+            const rows = this.all(`SELECT c.name AS who, c.server, c.job AS jobn, s.score, s.n FROM (${cs.sql}) s JOIN chars c ON c.id = s.char_id
+              ORDER BY s.score DESC, s.n DESC LIMIT 50`, ...cs.args);
+            rows.forEach(r => { r.my_job = JOBS[r.jobn] || ""; delete r.jobn; });
+            return json({ rows });
+          }
+          const rows = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS score, COUNT(*) AS n,
+              (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id JOIN ls_members m2 ON m2.char_id = s2.char_id
+               WHERE m2.ls_id = ls.id ORDER BY s2.score DESC LIMIT 1) AS top
+            FROM ls JOIN ls_members m ON m.ls_id = ls.id JOIN (${cs.sql}) s ON s.char_id = m.char_id
+            GROUP BY ls.id ORDER BY score DESC, n DESC LIMIT 50`, ...cs.args, ...cs.args);
+          return json({ rows });
+        }
+        const col = kind === "ws" ? "l.my_ws" : kind === "party" ? "l.dps" : "l.my_dps";
+        if (kind === "ws") where.push("l.my_ws > 0");
+        // (each character's best log: the highest value, then the newest)
+        const rows = this.all(`SELECT * FROM (SELECT l.id, c.name AS who, l.server, l.mob, l.dur, l.my_job, l.my_ws_name, l.created, ${col} AS v,
+            ROW_NUMBER() OVER (PARTITION BY l.char_id ORDER BY ${col} DESC, l.created DESC) AS rn
+            FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")}) WHERE rn = 1 ORDER BY v DESC LIMIT 50`, ...args);
+        rows.forEach(r => { r.my_job = JOBS[r.my_job] || ""; delete r.rn; });
+        const mobs = this.all("SELECT mob, COUNT(*) AS n FROM logs WHERE vis = 'public' AND dur >= 30 GROUP BY mob ORDER BY n DESC LIMIT 60");
+        return json({ rows, mobs });
+      }
+      if (p === "/char" && m === "GET") {                             // (a character's page: score, best per job, recent fights)
+        const c = this.one("SELECT id, name, server, job, created FROM chars WHERE name = ? AND server = ?", clean(url.searchParams.get("name"), 16), clean(url.searchParams.get("server") || "CatsEyeXI"));
+        if (!c) return err("Nobody by that name has linked their character.", 404);
+        const cs = this.charScores(0), sc = this.scored(0);
+        const mine = this.one(`SELECT score, n FROM (${cs.sql}) WHERE char_id = ?`, ...cs.args, c.id);
+        const jobs = this.all(`SELECT my_job, MAX(my_dps) AS dps, MAX(score) AS score, COUNT(*) AS n FROM (${sc.sql}) WHERE char_id = ? GROUP BY my_job ORDER BY score DESC`, ...sc.args, c.id);
+        jobs.forEach(r => r.my_job = JOBS[r.my_job] || "");
+        const recent = this.all(`SELECT l.id, l.mob, l.dur, l.dps, l.my_dps, l.my_job, l.my_ws, l.my_ws_name, l.deaths, l.created, s.score FROM logs l
+            LEFT JOIN (${sc.sql}) s ON s.id = l.id WHERE l.char_id = ? AND l.vis = 'public' ORDER BY l.created DESC LIMIT 30`, ...sc.args, c.id);
+        recent.forEach(r => r.my_job = JOBS[r.my_job] || "");
+        return json({ name: c.name, server: c.server, job: JOBS[c.job] || "", since: c.created, score: mine ? mine.score : null, scored: mine ? mine.n : 0,
+                      jobs, recent, ls: this.lsOf(c.id) });
+      }
+      if (p === "/ls" && m === "GET") {
+        return json({ ls: this.all("SELECT ls.id, ls.name, ls.server, COUNT(m.char_id) AS n FROM ls LEFT JOIN ls_members m ON m.ls_id = ls.id GROUP BY ls.id ORDER BY n DESC, ls.name LIMIT 100") });
+      }
+      return err("Not found.", 404);
+    } catch (e) {
+      return err("Something went wrong: " + (e && e.message || e), 500);
+    }
+  }
+
+  // ---- scores: each public fight of 30 s or more gets a 0-100 score: the share of OTHER characters on that job whose best
+  // fight it beats (100 = better than all of them); none until 3 others have fights on that job. A character's score is
+  // the average of their best 10 scored fights (3 at least).
+  scored(since, job) {
+    const w = ["vis = 'public'", "dur >= 30", "my_job > 0"], a = [];
+    if (since) { w.push("created >= ?"); a.push(Date.now() - since * DAY); }
+    const base = w.join(" AND "), ba = [...a];
+    if (job > 0) { w.push("my_job = ?"); a.push(job); }
+    return { sql: `SELECT l.id, l.char_id, l.my_job, l.my_dps, l.mob, l.created, l.dur,
+        (SELECT CASE WHEN COUNT(*) >= 3 THEN CAST(ROUND(100.0 * SUM(b.b < l.my_dps) / COUNT(*)) AS INTEGER) END
+           FROM (SELECT char_id, my_job, MAX(my_dps) AS b FROM logs WHERE ${base} GROUP BY char_id, my_job) b
+           WHERE b.my_job = l.my_job AND b.char_id != l.char_id) AS score
+        FROM logs l WHERE ${w.map(x => "l." + x).join(" AND ")}`, args: [...ba, ...a] };
+  }
+  charScores(since, job) {                                          // (job: that job's fights only)
+    const s = this.scored(since, job);
+    return { sql: `SELECT char_id, CAST(ROUND(AVG(score)) AS INTEGER) AS score, COUNT(*) AS n FROM (SELECT char_id, score,
+        ROW_NUMBER() OVER (PARTITION BY char_id ORDER BY score DESC) AS rn FROM (${s.sql}) WHERE score IS NOT NULL) WHERE rn <= 10 GROUP BY char_id HAVING COUNT(*) >= 3`, args: s.args };
+  }
+
+  syncLs(charId, server, names) {                                   // (the linkshells YunaUI saw you in: you join them, leave the others)
+    if (!Array.isArray(names)) return;
+    const now = Date.now();
+    const keep = [];
+    for (const n0 of names.slice(0, 2)) {
+      const n = clean(n0, 20);
+      if (!/^[A-Za-z0-9 ]{2,20}$/.test(n)) continue;
+      this.sql.exec("INSERT OR IGNORE INTO ls (name, server, created) VALUES (?, ?, ?)", n, server, now);
+      const l = this.one("SELECT id FROM ls WHERE name = ? AND server = ?", n, server);
+      this.sql.exec("INSERT OR REPLACE INTO ls_members (ls_id, char_id, seen) VALUES (?, ?, ?)", l.id, charId, now);
+      keep.push(l.id);
+    }
+    this.sql.exec(`DELETE FROM ls_members WHERE char_id = ? ${keep.length ? "AND ls_id NOT IN (" + keep.join(",") + ")" : ""}`, charId);
+  }
+
+  summary(f, ch) {                                                   // (the numbers the list shows, worked out once)
+    if (!f || !Array.isArray(f.ev)) return null;
+    const dur = Math.max(1, +f.dur || 1);
+    const by = {};
+    let total = 0, best = null, mine = null;
+    for (const e of f.ev) {
+      if (!Array.isArray(e) || e[6] || e[4] === "miss") continue;
+      const d = +e[3] || 0; if (d <= 0) continue;
+      by[e[1]] = (by[e[1]] || 0) + d; total += d;
+      if (e[2] === "Weapon skill" && (!best || d > best[0])) best = [d, String(e[5] || "Weapon skill")];
+      if (e[2] === "Weapon skill" && e[1] === ch.name && (!mine || d > mine[0])) mine = [d, String(e[5] || "Weapon skill")];
+    }
+    if (total <= 0) return null;
+    const meM = (f.members || []).find(x => x.me) || {};
+    return { mob: clean(f.mob || "Fight", 40), dur, total: Math.round(total), dps: total / dur, my_dps: (by[ch.name] || 0) / dur,
+             my_job: meM.job | 0, members: Object.keys(by).length, best_ws: best ? Math.round(best[0]) : 0,
+             best_ws_name: best ? clean(best[1], 40) : null, my_ws: mine ? Math.round(mine[0]) : 0, my_ws_name: mine ? clean(mine[1], 40) : null, deaths: Array.isArray(f.deaths) ? f.deaths.length : 0 };
+  }
+
+  privacy(f, log) {                                                  // (other players' names hidden unless they allowed it)
+    const map = {};
+    let n = 0;
+    const tot = {};                                                  // (numbered by damage dealt: Party member 1 did the most)
+    for (const e of (f.ev || [])) if (!e[6] && e[4] !== "miss") tot[e[1]] = (tot[e[1]] || 0) + (+e[3] || 0);
+    const members = (Array.isArray(f.members) ? [...f.members] : []).sort((a, b) => (tot[b.name] || 0) - (tot[a.name] || 0));
+    for (const x of members) {
+      const name = String(x.name || "");
+      if (name === log.who || x.trust) { map[name] = name; continue; }
+      const c = this.one("SELECT show_name FROM chars WHERE name = ? AND server = ?", name, log.server);
+      map[name] = c && c.show_name ? name : `Party member ${++n}`;
+    }
+    const nm = s => (s in map) ? map[s] : (s === log.who ? s : (map[s] = `Party member ${++n}`));
+    return {
+      mob: f.mob, dur: f.dur, taken: f.taken | 0,
+      members: members.map(x => ({ name: nm(String(x.name || "")), job: JOBS[x.job] || "", trust: !!x.trust, me: String(x.name) === log.who })),
+      ev: (f.ev || []).map(e => [e[0], nm(String(e[1])), e[2], e[3], e[4], e[5], e[6]]),
+      deaths: (f.deaths || []).map(d => [d[0], nm(String(d[1]))]),
+      hp: Object.fromEntries(Object.entries(f.hp || {}).map(([k, v]) => [nm(k), v])),
+    };
+  }
+}

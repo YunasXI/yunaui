@@ -1,0 +1,27 @@
+{
+  "name": "website",
+  "version": "1.0.0",
+  "description": "A complete, clean HUD for **CatsEyeXI** (VanaCore, the CatsEyeXI launcher's client), made to look like one modern interface: thin glowing bars,\r the AvantGarde-style font everywhere, and every piece placed where you like.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YunasXI/yunaui.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/YunasXI/yunaui/issues"
+  },
+  "homepage": "https://github.com/YunasXI/yunaui#readme",
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
