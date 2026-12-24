@@ -250,7 +250,7 @@ export class FightLogs {
         const f = JSON.parse(log.data);
         const sc = this.scored(0);
         const mysc = this.one(`SELECT score FROM (${sc.sql}) WHERE id = ?`, ...sc.args, log.id);
-        return json({ id: log.id, who: log.who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought,
+        return json({ id: log.id, who: log.who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought, area: log.area || "other",
                       score: mysc ? mysc.score : null, job: JOBS[log.my_job] || "",
                       ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, fight: this.privacy(f, log) });
       }
@@ -321,12 +321,20 @@ export class FightLogs {
           const mobs = this.all("SELECT mob, COUNT(*) AS n FROM logs WHERE killed = 1 AND vis = 'public' AND kill_ls IS NOT NULL GROUP BY mob ORDER BY n DESC LIMIT 60");
           return json({ rows, mobs });
         }
-        const col = kind === "ws" ? "l.my_ws" : kind === "party" ? "l.dps" : "l.my_dps";
+        const col = kind === "ws" ? "l.my_ws" : kind === "party" ? "l.dps" : kind === "heal" ? "l.my_heal" : kind === "tank" ? "COALESCE(l.my_val, l.my_dps)" : "l.my_dps";
         if (kind === "ws") where.push("l.my_ws > 0");
+        if (kind === "heal") where.push("l.my_role = 'healer'");
+        if (kind === "tank") where.push("l.my_role = 'tank'");
+        if (kind === "dps") where.push("COALESCE(l.my_role, 'dps') = 'dps'");
         // (each character's best log: the highest value, then the newest)
         const rows = this.all(`SELECT * FROM (SELECT l.id, c.name AS who, l.server, l.mob, l.dur, l.my_job, l.my_ws_name, l.created, ${col} AS v,
             ROW_NUMBER() OVER (PARTITION BY l.char_id ORDER BY ${col} DESC, l.created DESC) AS rn
             FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")}) WHERE rn = 1 ORDER BY v DESC LIMIT 50`, ...args);
+        if (rows.length) {                                            // (each row's parse)
+          const sc = this.scored(0), ids = rows.map(r => r.id);
+          const got = new Map(this.all(`SELECT id, score FROM (${sc.sql}) WHERE id IN (${ids.map(() => "?").join(",")})`, ...sc.args, ...ids).map(x => [x.id, x.score]));
+          rows.forEach(r => r.score = got.has(r.id) ? got.get(r.id) : null);
+        }
         rows.forEach(r => { r.my_job = JOBS[r.my_job] || ""; delete r.rn; });
         const mobs = this.all("SELECT mob, COUNT(*) AS n FROM logs WHERE vis = 'public' AND dur >= 30 GROUP BY mob ORDER BY n DESC LIMIT 60");
         return json({ rows, mobs });
@@ -338,11 +346,14 @@ export class FightLogs {
         const mine = this.one(`SELECT score, n FROM (${cs.sql}) WHERE char_id = ?`, ...cs.args, c.id);
         const jobs = this.all(`SELECT my_job, MAX(my_dps) AS dps, MAX(score) AS score, COUNT(*) AS n FROM (${sc.sql}) WHERE char_id = ? GROUP BY my_job ORDER BY score DESC`, ...sc.args, c.id);
         jobs.forEach(r => r.my_job = JOBS[r.my_job] || "");
-        const recent = this.all(`SELECT l.id, l.mob, l.dur, l.dps, l.my_dps, l.my_job, l.my_ws, l.my_ws_name, l.deaths, l.created, s.score FROM logs l
+        const recent = this.all(`SELECT l.id, l.mob, l.dur, l.dps, l.my_dps, l.my_job, l.my_ws, l.my_ws_name, l.deaths, l.created, l.my_role, l.my_heal, s.score FROM logs l
             LEFT JOIN (${sc.sql}) s ON s.id = l.id WHERE l.char_id = ? AND l.vis = 'public' ORDER BY l.created DESC LIMIT 30`, ...sc.args, c.id);
         recent.forEach(r => r.my_job = JOBS[r.my_job] || "");
+        const bosses = this.all(`SELECT l.mob, l.area, MAX(s.score) AS best, MAX(l.my_dps) AS dps, MAX(l.my_heal) AS hps, SUM(l.killed) AS kills, COUNT(*) AS n,
+            MIN(CASE WHEN l.killed = 1 THEN l.dur END) AS fastest FROM logs l LEFT JOIN (${sc.sql}) s ON s.id = l.id
+            WHERE l.char_id = ? AND l.vis = 'public' GROUP BY l.mob ORDER BY best DESC, n DESC`, ...sc.args, c.id);
         return json({ name: c.name, server: c.server, job: JOBS[c.job] || "", since: c.created, score: mine ? mine.score : null, scored: mine ? mine.n : 0,
-                      jobs, recent, ls: this.lsOf(c.id) });
+                      jobs, recent, bosses, ls: this.lsOf(c.id) });
       }
       if (p === "/ls" && m === "GET") {
         return json({ ls: this.all("SELECT ls.id, ls.name, ls.server, COUNT(m.char_id) AS n FROM ls LEFT JOIN ls_members m ON m.ls_id = ls.id GROUP BY ls.id ORDER BY n DESC, ls.name LIMIT 100") });
@@ -353,9 +364,9 @@ export class FightLogs {
     }
   }
 
-  // ---- scores: each public fight of 30 s or more gets a 0-100 score: the share of OTHER characters on that job whose best
-  // fight it beats (100 = better than all of them); none until 3 others have fights on that job. A character's score is
-  // the average of their best 10 scored fights (3 at least).
+  // ---- parses (as Warcraft Logs): each public fight of 30 s or more gets a 0-100 parse ON ITS BOSS: the share of OTHER
+  // characters on that boss, job and role whose best fight it beats (100 = better than all of them); none until 3 others
+  // have fights there. A character's score is the average of their best parse on each boss.
   scored(since, job) {
     const w = ["vis = 'public'", "dur >= 30", "my_job > 0"], a = [];
     if (since) { w.push("created >= ?"); a.push(Date.now() - since * DAY); }
@@ -365,8 +376,8 @@ export class FightLogs {
     //  Compared with the same job in the same role: a WHM healer with WHM healers, a PLD with PLDs.)
     return { sql: `SELECT l.id, l.char_id, l.my_job, COALESCE(l.my_role, 'dps') AS my_role, COALESCE(l.my_val, l.my_dps) AS my_val, l.my_dps, l.mob, l.created, l.dur,
         (SELECT CASE WHEN COUNT(*) >= 3 THEN CAST(ROUND(100.0 * SUM(b.b < COALESCE(l.my_val, l.my_dps)) / COUNT(*)) AS INTEGER) END
-           FROM (SELECT char_id, my_job, COALESCE(my_role, 'dps') AS my_role, MAX(COALESCE(my_val, my_dps)) AS b FROM logs WHERE ${base} GROUP BY char_id, my_job, COALESCE(my_role, 'dps')) b
-           WHERE b.my_job = l.my_job AND b.my_role = COALESCE(l.my_role, 'dps') AND b.char_id != l.char_id) AS score
+           FROM (SELECT char_id, mob, my_job, COALESCE(my_role, 'dps') AS my_role, MAX(COALESCE(my_val, my_dps)) AS b FROM logs WHERE ${base} GROUP BY char_id, mob, my_job, COALESCE(my_role, 'dps')) b
+           WHERE b.mob = l.mob AND b.my_job = l.my_job AND b.my_role = COALESCE(l.my_role, 'dps') AND b.char_id != l.char_id) AS score
         FROM logs l WHERE ${w.map(x => "l." + x).join(" AND ")}`, args: [...ba, ...a] };
   }
   speed(since) {                                                    // (linkshell id -> { score, n bosses }: kill speed)
@@ -388,8 +399,9 @@ export class FightLogs {
   }
   charScores(since, job) {                                          // (job: that job's fights only)
     const s = this.scored(since, job);
-    return { sql: `SELECT char_id, CAST(ROUND(AVG(score)) AS INTEGER) AS score, COUNT(*) AS n FROM (SELECT char_id, score,
-        ROW_NUMBER() OVER (PARTITION BY char_id ORDER BY score DESC) AS rn FROM (${s.sql}) WHERE score IS NOT NULL) WHERE rn <= 10 GROUP BY char_id HAVING COUNT(*) >= 3`, args: s.args };
+    // (as Warcraft Logs: the average of each boss's best parse - n = how many bosses)
+    return { sql: `SELECT char_id, CAST(ROUND(AVG(best)) AS INTEGER) AS score, COUNT(*) AS n FROM (SELECT char_id, mob, MAX(score) AS best
+        FROM (${s.sql}) WHERE score IS NOT NULL GROUP BY char_id, mob) GROUP BY char_id`, args: s.args };
   }
 
   syncLs(charId, server, names) {                                   // (the linkshells YunaUI saw you in: you join them, leave the others)

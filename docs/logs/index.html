@@ -107,7 +107,11 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
 .lb a{text-decoration:none} .lb a:hover{color:var(--mag)}
 .big{font-size:18px}
 .sc{display:inline-block;min-width:44px;text-align:center;padding:2px 8px;border-radius:999px;font-size:14px;border:1px solid currentColor}
-.sc.s0{color:#9a93a6}.sc.s1{color:#66e09e}.sc.s2{color:#6bb8ff}.sc.s3{color:#b88aff}.sc.s4{color:#ff9450}.sc.s5{color:#f3c74a;box-shadow:0 0 14px rgba(243,199,74,.35)}
+/* parse colours, as Warcraft Logs: grey < 25, green, blue, purple, orange 95+, pink 99, gold 100 */
+.sc.s0{color:#6f6878}.sc.s1{color:#9d9d9d}.sc.s2{color:#1eff00}.sc.s3{color:#0070ff}.sc.s4{color:#a335ee}.sc.s5{color:#ff8000}.sc.s6{color:#e268a8}
+.sc.s7{color:#e5cc80;box-shadow:0 0 14px rgba(229,204,128,.4)}
+.pv{font-weight:500} .pv.s1{color:#9d9d9d}.pv.s2{color:#1eff00}.pv.s3{color:#0070ff}.pv.s4{color:#a335ee}.pv.s5{color:#ff8000}.pv.s6{color:#e268a8}.pv.s7{color:#e5cc80}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:0 0 16px} .legend b{font-weight:500}
 .prof{display:flex;flex-wrap:wrap;gap:22px;align-items:center;padding:46px 0 22px}
 .ring{width:120px;height:120px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px solid currentColor;box-shadow:0 0 34px rgba(224,64,154,.15)}
 .ring b{font-weight:400;font-size:42px;line-height:1}.ring span{font-size:10px;letter-spacing:.2em;text-transform:uppercase;opacity:.8}
@@ -133,6 +137,9 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
 .card .nums .cs{margin-left:auto;text-align:right}
 .card .nums .cs .sc{font-size:inherit}
 .areas{margin-bottom:10px}
+.lb.det tr.who{cursor:pointer} .lb.det tr.who:hover td{background:rgba(255,255,255,.03)}
+.lb.det tr.sub{display:none} .lb.det tr.sub.open{display:table-row} .lb.det tr.sub td{padding-top:5px;padding-bottom:5px}
+.lb.det .meter{height:6px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden} .lb.det .meter i{display:block;height:100%}
 .lb.bosses tbody tr{cursor:pointer} .lb.bosses tbody tr:hover td{background:rgba(255,255,255,.03)} .lb.bosses td.big a{color:var(--paper);text-decoration:none;font-size:18px}
 .areas .card .mob{font-size:24px}
 h3.sec{font-weight:400;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:30px 0 14px}
@@ -146,7 +153,7 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
   <div class="links">
     <a href="/">Home</a>
     <a href="/logs/" id="nlogs">Fight logs</a>
-    <a href="/logs/?board=score" id="nboard">Leaderboards</a>
+    <a href="/logs/?board=bosses" id="nboard">Rankings</a>
     <span id="account"></span>
   </div>
 </div></nav>
@@ -177,8 +184,10 @@ const JOBS = ["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BR
 const api = (p, o = {}) => fetch("/api/fl" + p, { credentials: "same-origin", ...o, headers: { "content-type": "application/json", ...(o.headers || {}) } })
   .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || r.statusText); return d; });
 let ME = null;
-const tier = v => v == null ? 0 : v >= 99 ? 5 : v >= 95 ? 4 : v >= 75 ? 3 : v >= 50 ? 2 : 1;
-const scb = v => v == null ? `<span class="sc s0" title="A score shows once 3 other players have public fights on that job (30 s or more)">-</span>` : `<span class="sc s${tier(v)}">${v}</span>`;
+const tier = v => v == null ? 0 : v >= 100 ? 7 : v >= 99 ? 6 : v >= 95 ? 5 : v >= 75 ? 4 : v >= 50 ? 3 : v >= 25 ? 2 : 1;
+const LEGEND = `<div class="legend">Parse colours: <b class="pv s1">0-24</b><b class="pv s2">25-49</b><b class="pv s3">50-74</b><b class="pv s4">75-94</b><b class="pv s5">95-98</b><b class="pv s6">99</b><b class="pv s7">100</b>
+  <span>· how a fight compares with the best of every other player on the same boss and job</span></div>`;
+const scb = v => v == null ? `<span class="sc s0" title="A parse shows once 3 other players have public fights on this boss with the same job (30 s or more)">-</span>` : `<span class="sc s${tier(v)}">${v}</span>`;
 const charA = (name, server) => `<a href="?char=${encodeURIComponent(name)}${server && server !== "CatsEyeXI" ? "&server=" + encodeURIComponent(server) : ""}">${esc(name)}</a>`;
 
 // ---------- account
@@ -271,7 +280,7 @@ function cardsHtml(logs) {
           <div>Party DPS<b>${fmt(l.dps)}</b></div>
           <div>Best WS<b>${l.best_ws ? fmt(l.best_ws) : "-"}</b></div>
           ${l.deaths ? `<div>Deaths<b style="color:#ff7a7a">${l.deaths}</b></div>` : ""}
-          <div class="cs" title="${esc(l.who)}'s score for this fight: the share of other ${esc(l.my_job || "")} players whose best fight it beats">Score<b>${scb(l.score)}</b></div>
+          <div class="cs" title="${esc(l.who)}'s parse: better than this % of other ${esc(l.my_job || "")} players on ${esc(l.mob)}">Parse<b>${scb(l.score)}</b></div>
         </div>
       </a>`).join("");
 }
@@ -282,6 +291,7 @@ const AREA_TXT = { di: "Colkhab, Tchakka, Achuka, Yumcax, Hurkan, Kumhau and the
   sea: "The Jailers, Absolute Virtue and the Storming Sea.", abyssea: "Konschtat, La Theine and Tahrongi.",
   dynamis: "Every Dynamis zone.", bahamut: "The Wyrmking Descends.", fomor: "Tethra, Ethniu, Lugh, Elatha and Buarainech.",
   dragons: "The Lv60 drakes and wyrms, Midgardsormr, Arfarvegr, Skrudningr and Brjota.", other: "Everything else." };
+const AREA_NAME = { di: "Domain Invasion", sky: "Sky", sky2: "Sky 2.0", sea: "Sea", abyssea: "Abyssea", dynamis: "Dynamis 2.0", bahamut: "Bahamut 2.0", fomor: "Fomor Kings", dragons: "Dragonslaying", other: "Other" };
 let AREAS_P = null;
 const areas = () => AREAS_P || (AREAS_P = api("/areas").then(d => d.areas));
 function areaTiles(list) {
@@ -310,16 +320,26 @@ async function areaView(id) {
 async function bossView(id, boss) {
   const list = await areas().catch(() => []);
   const a = list.find(x => x.id === id) || { id, name: "Fight logs" };
+  const info = (a.bosses || []).find(b => b.mob === boss) || {};
   document.title = `${boss} · Fight Logs · YunaUI`;
-  const TABS = [["fights", "Fights"], ["dps", "Top DPS"], ["kills", "Fastest kills"], ["party", "Party DPS"]];
-  const tab = new URLSearchParams(location.search).get("tab") || "fights";
+  // (as Warcraft Logs: a boss's rankings by what each role does, its fastest kills, and every fight uploaded)
+  const TABS = [["dps", "DPS"], ["heal", "Healing"], ["tank", "Tank"], ["kills", "Speed"], ["fights", "All fights"]];
+  const q0 = new URLSearchParams(location.search);
+  const tab = q0.get("tab") || "dps", job = q0.get("job") || "";
+  const ROLE_TXT = { dps: "Damage dealers ranked by their damage per second on the boss (adds don't count).",
+    heal: "Healers ranked by the HP they restored per second.", tank: "Tanks (PLD, RUN) ranked by their damage on the boss: only against other tanks.",
+    kills: "Each linkshell's fastest kill: fights that ended with the boss dead, counted for the uploader's first linkshell.", fights: "Every public fight uploaded for this boss, newest first." };
   $("#app").innerHTML = `
-    <header class="top"><div class="kicker"><a href="/logs/">Fight logs</a> · <a href="?area=${a.id}">${esc(a.name)}</a></div><h1><span>${esc(boss)}</span></h1></header>
-    <div class="bar"><div class="tabs">${TABS.map(t => `<button data-k="${t[0]}" aria-selected="${t[0] === tab}">${t[1]}</button>`).join("")}</div></div>
+    <header class="top"><div class="kicker"><a href="/logs/">Fight logs</a> · <a href="?area=${a.id}">${esc(a.name)}</a></div><h1><span>${esc(boss)}</span></h1>
+      <p class="sub">${fmt(info.n || 0)} fight${info.n === 1 ? "" : "s"} · ${fmt(info.kills || 0)} kill${info.kills === 1 ? "" : "s"}${info.fastest ? " · fastest " + clock(info.fastest) : ""}</p></header>
+    <div class="bar"><div class="tabs">${TABS.map(t => `<button data-k="${t[0]}" aria-selected="${t[0] === tab}">${t[1]}</button>`).join("")}</div>
+      <span class="grow"></span>${["dps", "heal", "tank"].includes(tab) ? `<select id="bjob"><option value="">All jobs</option>${JOBS.map(j => `<option${j === job ? " selected" : ""}>${j}</option>`).join("")}</select>` : ""}</div>
+    <p class="note" style="margin:-4px 0 14px">${ROLE_TXT[tab]}</p>
+    ${["dps", "heal", "tank"].includes(tab) ? LEGEND : ""}
     <div id="bbody"><div class="empty">Loading...</div></div>`;
-  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-    const q = new URLSearchParams(location.search); q.set("tab", b.dataset.k); history.pushState(null, "", "?" + q); bossView(id, boss);
-  });
+  const go = (k, j) => { const q = new URLSearchParams(location.search); q.set("tab", k); if (j) q.set("job", j); else q.delete("job"); history.pushState(null, "", "?" + q); bossView(id, boss); };
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => go(b.dataset.k, ""));
+  if ($("#bjob")) $("#bjob").onchange = e => go(tab, e.target.value);
   const el = $("#bbody");
   try {
     if (tab === "fights") {
@@ -327,17 +347,55 @@ async function bossView(id, boss) {
       el.innerHTML = d.logs.length ? `<div class="list">${cardsHtml(d.logs)}</div>` : `<div class="empty">No fights yet.</div>`;
       return;
     }
-    const d = await api("/boards?" + new URLSearchParams({ kind: tab, mob: boss }));
-    const head = { dps: ["Character", "Job", "Time", "DPS"], kills: ["Linkshell", "Uploaded by", "", "Time"], party: ["Uploaded by", "", "Time", "Party DPS"] }[tab];
-    const row = r => ({
-      dps: [charA(r.who, r.server), esc(r.my_job), `<a href="?log=${r.id}">${clock(r.dur)}</a>`, fmt(r.v)],
-      kills: [`<a href="?ls=${r.ls_id}">${esc(r.name)}</a>`, charA(r.who, r.server), "", `<a href="?log=${r.id}">${clock(r.dur)}</a>`],
-      party: [charA(r.who, r.server), "", `<a href="?log=${r.id}">${clock(r.dur)}</a>`, fmt(r.v)],
-    }[tab]);
-    el.innerHTML = `<div class="glass tablewrap"><table class="lb"><thead><tr><th class="rk">#</th>${head.map((h, i) => `<th${i >= 2 ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${
-      d.rows.length ? d.rows.map((r, i) => `<tr><td class="rk">${i + 1}</td>${row(r).map((c, j) => `<td class="${j === 0 ? "big" : ""}${j >= 2 ? " r" : ""}${j === 3 ? " big" : ""}">${c}</td>`).join("")}</tr>`).join("")
-      : `<tr><td colspan="5" class="empty">${tab === "kills" ? "No kills yet: fights that ended with the boss dead, uploaded with a linkshell equipped." : "Nobody here yet."}</td></tr>`}</tbody></table></div>`;
+    const p = { kind: tab, mob: boss }; if (job) p.job = job;
+    const d = await api("/boards?" + new URLSearchParams(p));
+    const unit = { dps: "DPS", heal: "HPS", tank: "DPS" }[tab];
+    const head = tab === "kills" ? ["Linkshell", "Uploaded by", "Time"] : ["Parse", "Character", "Job", "Fight", unit];
+    const row = r => tab === "kills"
+      ? [`<a href="?ls=${r.ls_id}">${esc(r.name)}</a>`, charA(r.who, r.server), `<a href="?log=${r.id}">${clock(r.dur)}</a>`]
+      : [scb(r.score), charA(r.who, r.server), esc(r.my_job), `<a href="?log=${r.id}">${clock(r.dur)}</a> <span class="note">${ago(r.created)}</span>`, `<span class="pv s${tier(r.score)}">${fmt(r.v)}</span>`];
+    const last = head.length - 1;
+    el.innerHTML = `<div class="glass tablewrap"><table class="lb"><thead><tr><th class="rk">#</th>${head.map((h, i) => `<th${i === last ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${
+      d.rows.length ? d.rows.map((r, i) => `<tr><td class="rk">${i + 1}</td>${row(r).map((c, j) => `<td class="${j === 1 || (tab === "kills" && j === 0) ? "big" : ""}${j === last ? " r big" : ""}">${c}</td>`).join("")}</tr>`).join("")
+      : `<tr><td colspan="6" class="empty">${tab === "kills" ? "No kills yet: fights that ended with the boss dead, uploaded with a linkshell equipped." : "Nobody here yet."}</td></tr>`}</tbody></table></div>`;
   } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// ---------- a fight's tabs (as Warcraft Logs): damage done, healing, damage taken, deaths - one row per person, a click shows
+// what it was made of
+function breakdown(rows) {                                           // rows: [name, label, amount] -> [{ name, total, n, parts }]
+  const by = {};
+  for (const [name, label, amt] of rows) {
+    const w = by[name] || (by[name] = { name, total: 0, n: 0, parts: {} });
+    w.total += amt; w.n++; w.parts[label] = (w.parts[label] || 0) + amt;
+  }
+  return Object.values(by).sort((a, b) => b.total - a.total);
+}
+function detailTable(list, dur, unit, R, word) {
+  if (!list.length) return `<div class="empty">Nothing ${word} in this fight.</div>`;
+  const sum = list.reduce((a, w) => a + w.total, 0) || 1, top = list[0].total || 1;
+  const job = n => (R.who.find(w => w.name === n) || {}).job || "";
+  const col = n => (R.who.find(w => w.name === n) || {}).col || "#888";
+  return `<div class="glass tablewrap"><table class="lb det"><thead><tr><th>Name</th><th>Job</th><th style="width:34%"></th><th class="r">Amount</th><th class="r">${unit}</th><th class="r">%</th></tr></thead><tbody>
+    ${list.map(w => `<tr class="who" data-n="${esc(w.name)}"><td class="big">${esc(w.name)}</td><td>${esc(job(w.name))}</td>
+      <td><div class="meter"><i style="width:${w.total * 100 / top}%;background:${col(w.name)}"></i></div></td>
+      <td class="r">${fmt(w.total)}</td><td class="r big">${fmt(w.total / dur)}</td><td class="r">${(w.total * 100 / sum).toFixed(1)}</td></tr>
+      ${Object.entries(w.parts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr class="sub" data-n="${esc(w.name)}"><td></td><td colspan="2" class="note">${esc(k)}</td>
+        <td class="r note">${fmt(v)}</td><td class="r note">${fmt(v / dur)}</td><td class="r note">${(v * 100 / w.total).toFixed(1)}</td></tr>`).join("")}`).join("")}
+    </tbody></table></div><p class="note" style="margin-top:10px">Click a name to see what it was made of.</p>`;
+}
+function detailTab(t, f, R) {
+  const ev = f.ev || [], dur = R.dur;
+  if (t === "dmg") return detailTable(breakdown(ev.filter(e => !e[6] && e[4] !== "miss" && e[3] > 0).map(e => [e[1], e[5] || e[2], +e[3]])), dur, "DPS", R, "dealt");
+  if (t === "heal") return detailTable(breakdown((f.heal || []).map(h => [h[1], h[3] || "Cure", +h[2]])), dur, "HPS", R, "healed");
+  if (t === "taken") return detailTable(breakdown(ev.filter(e => e[6] && e[3] > 0).map(e => [e[1], e[5] || e[2], +e[3]])), dur, "a second", R, "taken");
+  // deaths: when, who, and the last hits they took
+  const ds = f.deaths || [];
+  if (!ds.length) return `<div class="empty">Nobody died in this fight.</div>`;
+  return `<div class="glass tablewrap"><table class="lb"><thead><tr><th>Time</th><th>Who</th><th>Last hits taken</th></tr></thead><tbody>${ds.map(([s0, name]) => {
+    const hits = ev.filter(e => e[6] && e[1] === name && e[0] <= s0 + 1 && e[0] >= s0 - 10).slice(-4).reverse();
+    return `<tr><td class="big">${clock(s0)}</td><td class="big">${esc(name)}</td><td>${hits.length ? hits.map(e => `<span class="note">${clock(e[0])}</span> ${esc(e[5] || e[2])} <b style="color:#ff7a7a;font-weight:400">${fmt(e[3])}</b>`).join("<br>") : '<span class="note">no hits seen</span>'}</td></tr>`;
+  }).join("")}</tbody></table></div>`;
 }
 
 // ---------- one report
@@ -393,18 +451,21 @@ async function logView(id) {
   app.innerHTML = `
     <div class="rep-head">
       <div>
-        <div class="kicker"><a href="/logs/" style="text-decoration:none">Fight logs</a> · ${esc(d.server)}${d.ls ? " · " + esc(d.ls) : ""}</div>
+        <div class="kicker"><a href="/logs/">Fight logs</a> · <a href="?area=${d.area}">${esc(AREA_NAME[d.area] || "Other")}</a> · <a href="?area=${d.area}&boss=${encodeURIComponent(d.fight.mob)}">${esc(d.fight.mob)}</a>${d.ls ? " · " + esc(d.ls) : ""}</div>
         <h1 style="margin-bottom:4px"><span>${esc(d.fight.mob)}</span></h1>
         <div class="note">${clock(R.dur)} · uploaded by ${charA(d.who, d.server)}${d.job ? " · " + esc(d.job) : ""} · ${ago(d.created)}</div>
       </div>
       <div class="chips">
-        <div class="chip glass" title="The share of other ${esc(d.job || "")} players whose best fight this beats (100 = all of them)"><span>${esc(d.who)}'s score</span><b>${d.score == null ? "-" : `<span class="sc s${tier(d.score)}" style="font-size:20px">${d.score}</span>`}</b></div>
+        <div class="chip glass" title="Better than this % of other ${esc(d.job || "")} players on ${esc(d.fight.mob)} (their best fights)"><span>${esc(d.who)}'s parse</span><b>${d.score == null ? "-" : `<span class="sc s${tier(d.score)}" style="font-size:20px">${d.score}</span>`}</b></div>
         <div class="chip glass"><span>Party damage</span><b>${fmt(R.sum)}</b></div>
         <div class="chip glass"><span>Party DPS</span><b>${fmt(R.sum / R.dur)}</b></div>
         <div class="chip glass"><span>Taken</span><b>${fmt(d.fight.taken)}</b></div>
         <div class="chip glass ${R.deaths.length ? "bad" : ""}"><span>Deaths</span><b>${R.deaths.length}</b></div>
       </div>
     </div>
+    <div class="bar"><div class="tabs" id="rtabs">${[["sum", "Summary"], ["dmg", "Damage done"], ["heal", "Healing"], ["taken", "Damage taken"], ["deaths", "Deaths"]]
+      .map(t => `<button data-t="${t[0]}" aria-selected="${t[0] === "sum"}">${t[1]}${t[0] === "deaths" && R.deaths.length ? " (" + R.deaths.length + ")" : ""}</button>`).join("")}</div></div>
+    <div id="tsum">
     <div class="rep">
       <div class="party glass"><h3>Party</h3><div id="mems"></div></div>
       <div class="graph glass"><h3>Damage per second</h3><svg id="g"></svg></div>
@@ -417,11 +478,19 @@ async function logView(id) {
       <div class="glass"><span>Healed the most</span><b>${R.hlTop ? fmt(R.hlTop.heal) : "-"}</b><small>${R.hlTop ? esc(R.hlTop.name) + "  " + fmt(R.hlTop.heal / R.dur) + " a second" : "no cures recorded"}</small></div>
       <div class="glass red"><span>Took the most</span><b>${R.tkTop ? fmt(R.tkTop.d) : "-"}</b><small>${R.tkTop ? esc(R.tkTop.name) : "no damage taken"}</small></div>
     </div>
+    </div><div id="tother" style="display:none"></div>
     ${d.mine ? `<div class="owner glass"><span class="note">Your log:</span>
       <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
       <button class="btn small" id="copy">Copy link</button>
       <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
       `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">Names of players who haven't allowed it show as "Party member".</span></div>`}`;
+  document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#rtabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+    const t = b.dataset.t;
+    $("#tsum").style.display = t === "sum" ? "" : "none";
+    const o = $("#tother"); o.style.display = t === "sum" ? "none" : ""; if (t !== "sum") o.innerHTML = detailTab(t, d.fight, R);
+    o.querySelectorAll("tr.who").forEach(tr => tr.onclick = () => o.querySelectorAll(`tr.sub[data-n="${tr.dataset.n}"]`).forEach(x => x.classList.toggle("open")));
+  });
   let sel = null;
   const mems = $("#mems");
   const drawMems = () => {
@@ -537,18 +606,17 @@ function route() {
 }
 // ---------- leaderboards
 const BOARDS = [
-  ["score", "Score", "A fight's score is the share of other players on that job and role whose best fight it beats: damage dealers and tanks by their damage on the boss (tanks only against tanks), healers by their healing (100 = better than all of them; it shows once 3 others have fights on that job). A character's score is the average of their best 10 scored fights, 3 at least."],
-  ["dps", "Top DPS", "Each character's best DPS in one fight (their own numbers only)."],
-  ["ws", "Weapon skills", "The biggest weapon skill each character landed."],
-  ["party", "Party DPS", "The whole party's damage per second, best fight of each uploader. Pick a monster to compare like with like."],
+  ["bosses", "Bosses", "Every boss, by section: pick one for its DPS, healing, tank and speed rankings."],
+  ["score", "Players", "A player's score is the average of their best parse on each boss, as Warcraft Logs does. A parse: how a fight compares with the best fight of every other player on the same boss, job and role (it shows once 3 others have fought there)."],
   ["ls", "Linkshells", "A linkshell's score is half its members' average score and half its kill speed: for each boss, the share of other linkshells it kills faster (it shows once 3 linkshells have killed that boss)."],
-  ["kills", "Fastest kills", "Each linkshell's fastest kill of each boss: the uploader's first linkshell, fights that ended with the boss dead."],
+  ["ws", "Weapon skills", "The biggest weapon skill each character landed."],
 ];
 async function boardView(kind) {
   const B = BOARDS.find(b => b[0] === kind) || BOARDS[0]; kind = B[0];
+  if (kind === "bosses") return bossesBoard(B);
   const q0 = new URLSearchParams(location.search);
   $("#app").innerHTML = `
-    <header class="top"><div class="kicker">Leaderboards</div><h1><span>${B[1]}</span></h1><p class="sub">${B[2]} Public fights of 30 seconds or more.</p></header>
+    <header class="top"><div class="kicker">Rankings</div><h1><span>${B[1]}</span></h1><p class="sub">${B[2]} Public fights of 30 seconds or more.</p></header>
     <div class="bar">
       <div class="tabs">${BOARDS.map(b => `<button data-k="${b[0]}" aria-selected="${b[0] === kind}">${b[1]}</button>`).join("")}</div>
       <span class="grow"></span>
@@ -567,7 +635,7 @@ async function boardView(kind) {
     if (bm && d.mobs && bm.options.length <= 1) { const v = bm.value; d.mobs.forEach(m => bm.add(new Option(`${m.mob} (${m.n})`, m.mob))); bm.value = v; }
     const jobF = $("#bjob") && $("#bjob").value;
     const head = {
-      score: `<th class="rk">#</th><th>Character</th><th>Job</th><th class="r">Fights</th><th class="r">Score</th>`,
+      score: `<th class="rk">#</th><th>Character</th><th>Job</th><th class="r">Bosses</th><th class="r">Score</th>`,
       dps: `<th class="rk">#</th><th>Character</th><th>Job</th><th>Fight</th><th class="r">DPS</th>`,
       ws: `<th class="rk">#</th><th>Character</th><th>Weapon skill</th><th>Fight</th><th class="r">Damage</th>`,
       party: `<th class="rk">#</th><th>Uploaded by</th><th>Monster</th><th class="r">Time</th><th class="r">Party DPS</th>`,
@@ -588,22 +656,43 @@ async function boardView(kind) {
   fill();
 }
 
+async function bossesBoard(B) {
+  $("#app").innerHTML = `
+    <header class="top"><div class="kicker">Rankings</div><h1><span>${B[1]}</span></h1><p class="sub">${B[2]}</p></header>
+    <div class="bar"><div class="tabs">${BOARDS.map(b => `<button data-k="${b[0]}" aria-selected="${b[0] === B[0]}">${b[1]}</button>`).join("")}</div></div>
+    <div id="bb"><div class="empty">Loading...</div></div>`;
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { history.pushState(null, "", "?board=" + b.dataset.k); boardView(b.dataset.k); });
+  const list = await areas().catch(() => []);
+  $("#bb").innerHTML = list.filter(a => a.bosses.length).map(a => `<h3 class="sec"><a href="?area=${a.id}" style="color:inherit;text-decoration:none">${esc(a.name)}</a></h3>
+    <div class="glass tablewrap"><table class="lb bosses"><thead><tr><th>Boss</th><th class="r">Fights</th><th class="r">Kills</th><th class="r">Fastest kill</th><th class="r">Top DPS</th></tr></thead><tbody>
+    ${a.bosses.map(b => `<tr onclick="location.href='?area=${a.id}&boss=${encodeURIComponent(b.mob)}'"><td class="big"><a href="?area=${a.id}&boss=${encodeURIComponent(b.mob)}">${esc(b.mob)}</a></td>
+      <td class="r">${fmt(b.n)}</td><td class="r">${fmt(b.kills || 0)}</td><td class="r">${b.fastest ? clock(b.fastest) : "-"}</td><td class="r big">${b.top_dps ? fmt(b.top_dps) : "-"}</td></tr>`).join("")}</tbody></table></div>`).join("")
+    || `<div class="empty">No fights yet.</div>`;
+}
+
 // ---------- a character's page
 async function charView(name, server) {
   $("#app").innerHTML = `<div class="empty" style="padding:120px 0">Loading...</div>`;
   let d;
   try { d = await api(`/char?name=${encodeURIComponent(name)}&server=${encodeURIComponent(server)}`); }
-  catch (e) { $("#app").innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}<br><br><a class="btn small" href="/logs/?board=score">Leaderboards</a></div>`; return; }
+  catch (e) { $("#app").innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}<br><br><a class="btn small" href="/logs/?board=bosses">Rankings</a></div>`; return; }
   document.title = `${d.name} · Fight Logs · YunaUI`;
   $("#app").innerHTML = `
     <div class="prof">
-      <div class="ring sc s${tier(d.score)}" title="Average of the best 10 public fights' scores (3 at least)"><b>${d.score ?? "-"}</b><span>Score</span></div>
+      <div class="ring sc s${tier(d.score)}" title="The average of the best parse on each boss"><b>${d.score ?? "-"}</b><span>Score</span></div>
       <div><div class="kicker">${esc(d.server)}${d.ls.length ? " · " + d.ls.map(l => `<a href="?ls=${l.id}" style="text-decoration:none">${esc(l.name)}</a>`).join(" · ") : ""}</div>
         <h1 style="margin:6px 0 2px"><span>${esc(d.name)}</span></h1>
-        <div class="note">${d.score == null ? "Needs 3 public fights of 30 s or more for a score." : `Score from ${d.scored} fight${d.scored === 1 ? "" : "s"}`} · on YunaUI since ${new Date(d.since).toLocaleDateString()}</div></div>
+        <div class="note">${d.score == null ? "No parses yet: a parse shows once 3 other players with the same job have fought the same boss." : `Average of the best parse on ${d.scored} boss${d.scored === 1 ? "" : "es"}`} · on YunaUI since ${new Date(d.since).toLocaleDateString()}</div></div>
     </div>
     ${d.jobs.length ? `<div class="jobs">${d.jobs.map(j => `<div class="glass"><span>${esc(j.my_job)} · ${j.n} fight${j.n === 1 ? "" : "s"}</span>${scb(j.score)} <span style="display:inline;color:var(--paper);letter-spacing:0">best ${fmt(j.dps)} DPS</span></div>`).join("")}</div>` : ""}
-    <div class="glass tablewrap"><table class="lb"><thead><tr><th>Fight</th><th>Job</th><th class="r">Time</th><th class="r">DPS</th><th>Best WS</th><th class="r">Score</th></tr></thead><tbody>
+    ${LEGEND}
+    <h3 class="sec">Best on each boss</h3>
+    <div class="glass tablewrap"><table class="lb"><thead><tr><th>Boss</th><th class="r">Best parse</th><th class="r">Best DPS</th><th class="r">Best HPS</th><th class="r">Kills</th><th class="r">Fastest kill</th></tr></thead><tbody>
+      ${d.bosses.length ? d.bosses.map(b => `<tr><td class="big"><a href="?area=${b.area || "other"}&boss=${encodeURIComponent(b.mob)}">${esc(b.mob)}</a> <span class="note">${esc(AREA_NAME[b.area] || "")}</span></td>
+        <td class="r">${scb(b.best)}</td><td class="r"><span class="pv s${tier(b.best)}">${b.dps ? fmt(b.dps) : "-"}</span></td><td class="r">${b.hps ? fmt(b.hps) : "-"}</td>
+        <td class="r">${fmt(b.kills || 0)} / ${fmt(b.n)}</td><td class="r">${b.fastest ? clock(b.fastest) : "-"}</td></tr>`).join("") : `<tr><td colspan="6" class="empty">No public fights yet.</td></tr>`}</tbody></table></div>
+    <h3 class="sec">Recent fights</h3>
+    <div class="glass tablewrap"><table class="lb"><thead><tr><th>Fight</th><th>Job</th><th class="r">Time</th><th class="r">DPS</th><th>Best WS</th><th class="r">Parse</th></tr></thead><tbody>
       ${d.recent.length ? d.recent.map(r => `<tr><td class="big"><a href="?log=${r.id}">${esc(r.mob)}</a> <span class="note">${ago(r.created)}</span></td><td>${esc(r.my_job)}</td>
         <td class="r">${clock(r.dur)}</td><td class="r">${fmt(r.my_dps)}</td><td>${r.my_ws ? fmt(r.my_ws) + ` <span class="note">${esc(r.my_ws_name || "")}</span>` : "-"}</td><td class="r">${scb(r.score)}</td></tr>`).join("")
         : `<tr><td colspan="6" class="empty">No public fights yet.</td></tr>`}</tbody></table></div>`;
