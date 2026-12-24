@@ -52,6 +52,14 @@ function cookie(req, name) {
   return m ? m[1] : null;
 }
 
+const HIDDEN = "Hidden player";
+function rename(fight, from, to) {                                  // (one name swapped everywhere in a fight)
+  const r = n => n === from ? to : n;
+  return { ...fight, members: fight.members.map(m => ({ ...m, name: r(m.name) })), ev: fight.ev.map(e => [e[0], r(e[1]), ...e.slice(2)]),
+           deaths: fight.deaths.map(d => [d[0], r(d[1])]), heal: fight.heal.map(h => [h[0], r(h[1]), ...h.slice(2)]),
+           hp: Object.fromEntries(Object.entries(fight.hp).map(([k, v]) => [r(k), v])) };
+}
+
 export class FightLogs {
   constructor(state) {
     this.sql = state.storage.sql;
@@ -222,7 +230,8 @@ export class FightLogs {
         if (q.get("mob")) { where.push("l.mob LIKE ?"); args.push("%" + clean(q.get("mob")).replace(/[%_]/g, "") + "%"); }
         if (q.get("before")) { where.push("l.created < ?"); args.push(q.get("before") | 0); }
         const rows = this.all(`SELECT l.id, l.mob, l.dur, l.total, l.dps, l.my_dps, l.my_job, l.members, l.best_ws, l.best_ws_name, l.deaths, l.created,
-            l.fought, l.vis, l.server, l.my_role, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
+            l.fought, l.vis, l.server, l.my_role, l.char_id, c.hide_name, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
+        { const me1 = this.me(req); rows.forEach(r => { if (r.hide_name && !(me1 && me1.id === r.char_id)) r.who = HIDDEN; delete r.hide_name; delete r.char_id; }); }
         if (rows.length) {                                            // (each card shows its fight's score)
           const sc = this.scored(0), ids = rows.map(r => r.id);
           const got = new Map(this.all(`SELECT id, score FROM (${sc.sql}) WHERE id IN (${ids.map(() => "?").join(",")})`, ...sc.args, ...ids).map(x => [x.id, x.score]));
@@ -234,7 +243,7 @@ export class FightLogs {
       const lm = p.match(/^\/logs\/([a-z0-9]{8})$/);
       if (lm) {
         const me = this.me(req);
-        const log = this.one("SELECT l.*, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE l.id = ?", lm[1]);
+        const log = this.one("SELECT l.*, c.name AS who, c.hide_name AS up_hidden FROM logs l JOIN chars c ON c.id = l.char_id WHERE l.id = ?", lm[1]);
         if (!log || !this.canSee(log, me)) return err("This log doesn't exist or isn't shared with you.", 404);
         const mine = me && me.id === log.char_id;
         if (m === "DELETE") {
@@ -249,8 +258,8 @@ export class FightLogs {
           return json({ ok: true });
         }
         const f = JSON.parse(log.data);
-        // (the other players' names and numbers show only to the uploader and to members of the uploader's linkshells;
-        //  everyone else sees the uploader alone, the others folded into one "Rest of party")
+        // (players who never linked show only to the uploader and to members of the uploader's linkshells;
+        //  everyone else sees them folded into one "Rest of party")
         let full = !!mine;
         if (!full && me) {
           const names = (Array.isArray(f.linkshells) ? f.linkshells : []).map(x => clean(x)).filter(Boolean);
@@ -260,9 +269,11 @@ export class FightLogs {
         }
         const sc = this.scored(0);
         const mysc = this.one(`SELECT score FROM (${sc.sql}) WHERE id = ?`, ...sc.args, log.id);
-        return json({ id: log.id, who: log.who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought, area: log.area || "other",
+        let fight = this.privacy(f, log, full), who = log.who;
+        if (log.up_hidden && !mine) { fight = rename(fight, log.who, HIDDEN); who = HIDDEN; }   // (an uploader who hid their name)
+        return json({ id: log.id, who, server: log.server, vis: log.vis, mine: !!mine, created: log.created, fought: log.fought, area: log.area || "other",
                       score: mysc ? mysc.score : null, job: JOBS[log.my_job] || "",
-                      ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, limited: !full, fight: this.privacy(f, log, full) });
+                      ls: log.ls_id ? (this.one("SELECT name FROM ls WHERE id = ?", log.ls_id) || {}).name : null, limited: !full, fight });
       }
       const lsm = p.match(/^\/ls\/(\d+)$/);
       if (lsm && m === "GET") {
@@ -307,7 +318,7 @@ export class FightLogs {
         if (kind === "score" || kind === "ls") {
           const cs = this.charScores(since, kind === "score" ? j : 0);
           if (kind === "score") {
-            const rows = this.all(`SELECT c.name AS who, c.server, c.job AS jobn, s.score, s.n FROM (${cs.sql}) s JOIN chars c ON c.id = s.char_id
+            const rows = this.all(`SELECT c.name AS who, c.server, c.job AS jobn, s.score, s.n FROM (${cs.sql}) s JOIN chars c ON c.id = s.char_id AND c.hide_name = 0
               ORDER BY s.score DESC, s.n DESC LIMIT 50`, ...cs.args);
             rows.forEach(r => { r.my_job = JOBS[r.jobn] || ""; delete r.jobn; });
             return json({ rows });
@@ -321,7 +332,7 @@ export class FightLogs {
           if (since) { w2.push("l.created >= ?"); a2.push(Date.now() - since * DAY); }
           const rows = this.all(`SELECT * FROM (SELECT l.id, l.mob, l.dur, l.created, ls.id AS ls_id, ls.name, ls.server, c.name AS who,
               ROW_NUMBER() OVER (PARTITION BY l.kill_ls, l.mob ORDER BY l.dur, l.created) AS rn
-              FROM logs l JOIN ls ON ls.id = l.kill_ls JOIN chars c ON c.id = l.char_id WHERE ${w2.join(" AND ")}) WHERE rn = 1 ORDER BY mob, dur LIMIT 100`, ...a2);
+              FROM logs l JOIN ls ON ls.id = l.kill_ls JOIN chars c ON c.id = l.char_id AND c.hide_name = 0 WHERE ${w2.join(" AND ")}) WHERE rn = 1 ORDER BY mob, dur LIMIT 100`, ...a2);
           const mobs = this.all("SELECT mob, COUNT(*) AS n FROM logs WHERE killed = 1 AND vis = 'public' AND kill_ls IS NOT NULL GROUP BY mob ORDER BY n DESC LIMIT 60");
           return json({ rows, mobs });
         }
@@ -333,7 +344,7 @@ export class FightLogs {
         // (each character's best log: the highest value, then the newest)
         const rows = this.all(`SELECT * FROM (SELECT l.id, c.name AS who, l.server, l.mob, l.dur, l.my_job, l.my_ws_name, l.created, ${col} AS v,
             ROW_NUMBER() OVER (PARTITION BY l.char_id ORDER BY ${col} DESC, l.created DESC) AS rn
-            FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")}) WHERE rn = 1 ORDER BY v DESC LIMIT 50`, ...args);
+            FROM logs l JOIN chars c ON c.id = l.char_id AND c.hide_name = 0 WHERE ${where.join(" AND ")}) WHERE rn = 1 ORDER BY v DESC LIMIT 50`, ...args);
         if (rows.length) {                                            // (each row's parse)
           const sc = this.scored(0), ids = rows.map(r => r.id);
           const got = new Map(this.all(`SELECT id, score FROM (${sc.sql}) WHERE id IN (${ids.map(() => "?").join(",")})`, ...sc.args, ...ids).map(x => [x.id, x.score]));
@@ -344,8 +355,10 @@ export class FightLogs {
         return json({ rows, mobs });
       }
       if (p === "/char" && m === "GET") {                             // (a character's page: score, best per job, recent fights)
-        const c = this.one("SELECT id, name, server, job, created FROM chars WHERE name = ? AND server = ?", clean(url.searchParams.get("name"), 16), clean(url.searchParams.get("server") || "CatsEyeXI"));
+        const c = this.one("SELECT id, name, server, job, created, hide_name FROM chars WHERE name = ? AND server = ?", clean(url.searchParams.get("name"), 16), clean(url.searchParams.get("server") || "CatsEyeXI"));
         if (!c) return err("Nobody by that name has linked their character.", 404);
+        const me0 = this.me(req);
+        if (c.hide_name && !(me0 && me0.id === c.id)) return err("This player has chosen to hide their name.", 404);
         const cs = this.charScores(0), sc = this.scored(0);
         const mine = this.one(`SELECT score, n FROM (${cs.sql}) WHERE char_id = ?`, ...cs.args, c.id);
         const jobs = this.all(`SELECT my_job, MAX(my_dps) AS dps, MAX(score) AS score, COUNT(*) AS n FROM (${sc.sql}) WHERE char_id = ? GROUP BY my_job ORDER BY score DESC`, ...sc.args, c.id);
@@ -379,7 +392,7 @@ export class FightLogs {
   lsBoard(since) {
     const cs = this.charScores(since, 0);
     const pl = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS players, COUNT(*) AS n,
-        (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id JOIN ls_members m2 ON m2.char_id = s2.char_id
+        (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id AND c.hide_name = 0 JOIN ls_members m2 ON m2.char_id = s2.char_id
          WHERE m2.ls_id = ls.id ORDER BY s2.score DESC LIMIT 1) AS top
       FROM ls JOIN ls_members m ON m.ls_id = ls.id JOIN (${cs.sql}) s ON s.char_id = m.char_id
       GROUP BY ls.id`, ...cs.args, ...cs.args);
@@ -399,13 +412,18 @@ rows.forEach((r, i) => r.rank = r.score == null ? null : i + 1);
 return rows;
   }
 
-  // ---- a log as seen from outside the uploader's linkshells: the uploader (and trusts) as they are, every other player
-  // folded into one "Rest of party" line, so party totals and the graph still make sense but nobody else is singled out
+  // ---- a log as seen from outside the uploader's linkshells: the uploader, trusts and every player who LINKED their
+  // character (linking = agreeing to be shown; not if they ticked Hide my name) as they are; every other player folded
+  // into one "Rest of party" line, so party totals and the graph still make sense but nobody unlinked is singled out
   onlyMine(f, log) {
     const REST = "Rest of party";
     const keep = new Set([log.who]);
     const ms = Array.isArray(f.members) ? f.members : [];
-    for (const x of ms) if (x.trust) keep.add(String(x.name));
+    for (const x of ms) {
+      if (x.trust) { keep.add(String(x.name)); continue; }
+      const c = this.one("SELECT hide_name FROM chars WHERE name = ? AND server = ?", String(x.name), log.server);
+      if (c && !c.hide_name) keep.add(String(x.name));
+    }
     const nm = s => keep.has(s) ? s : REST;
     const others = ms.filter(x => !keep.has(String(x.name)));
     const members = ms.filter(x => keep.has(String(x.name))).map(x => ({ name: String(x.name), job: JOBS[x.job] || "", trust: !!x.trust, me: String(x.name) === log.who }));

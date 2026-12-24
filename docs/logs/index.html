@@ -137,6 +137,8 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
 .card .nums .cs{margin-left:auto;text-align:right}
 .card .nums .cs .sc{font-size:inherit}
 .areas{margin-bottom:10px}
+.agree{margin:14px 0 0;padding:10px 14px;border-radius:10px;border:1px solid rgba(243,199,74,.35);background:rgba(243,199,74,.06);font-size:13px;line-height:1.5;color:var(--paper)}
+.agree b{font-weight:500;color:#f3c74a}
 .lb.det tr.who{cursor:pointer} .lb.det tr.who:hover td{background:rgba(255,255,255,.03)}
 .lb.det tr.sub{display:none} .lb.det tr.sub.open{display:table-row} .lb.det tr.sub td{padding-top:5px;padding-bottom:5px}
 .lb.det .meter{height:6px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden} .lb.det .meter i{display:block;height:100%}
@@ -168,11 +170,12 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
   <p class="note">With YunaUI loaded, on the character you want to log in with:</p>
   <div class="code" id="lcode" title="Click to copy">...</div>
   <p class="note">The code works for 15 minutes. No passwords, nothing to sign up for.</p>
+  <p class="agree"><b>By linking your character you agree</b> that your name, your numbers and your parses are shown on this site, in your own fights and in fights other players upload with you in them. You can tick <b>Hide my name</b> at any time.</p>
   <div class="wait" id="lwait"><i></i>Waiting for your character...</div>
   <p style="margin-top:18px"><button class="btn small" onclick="closeLogin()">Cancel</button></p>
 </div></div>
 
-<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Anyone can see the uploader's own numbers; the rest of the party shows player by player only to the uploader's linkshell. A player who links their character can also hide their name (it then shows as "Party member").</div></footer>
+<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Players who linked their character show by name, with their numbers and parses (linking = agreeing to it); players who never linked show only to the uploader's linkshell, and to everyone else inside "Rest of party". A linked player can tick Hide my name.</div></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -484,7 +487,7 @@ async function logView(id) {
       <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
       <button class="btn small" id="copy">Copy link</button>
       <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
-      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">${d.limited ? `Only ${esc(d.who)}'s own numbers are shown here: the other players show only to ${esc(d.who)}'s linkshell. The rest of the party is added up in "Rest of party".` : `"Party member" = a player who chose to hide their name.`}</span></div>`}`;
+      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">${d.limited && d.fight.others ? `${d.fight.others} player${d.fight.others === 1 ? "" : "s"} in this fight never linked their character, so they show only to ${esc(d.who)}'s linkshell: here they're added up in "Rest of party".` : `"Party member" = a player who chose to hide their name.`}</span></div>`}`;
   document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#rtabs button").forEach(x => x.setAttribute("aria-selected", x === b));
     const t = b.dataset.t;
@@ -601,7 +604,7 @@ function route() {
     bar.className = "owner glass";
     bar.style.margin = "0 0 18px";
     bar.innerHTML = `<span class="note">Logged in as <b style="color:var(--paper);font-weight:400">${esc(ME.name)}</b> · ${esc(ME.server)}${(ME.ls || []).length ? " · " + ME.ls.map(l => `<a href="?ls=${l.id}">${esc(l.name)}</a>`).join(", ") : ""}</span>
-      <span class="grow"></span><label class="sw"><input type="checkbox" id="hidename" ${ME.hide_name ? "checked" : ""}> Hide my name in other people's logs</label>`;
+      <span class="grow"></span><label class="sw"><input type="checkbox" id="hidename" ${ME.hide_name ? "checked" : ""}> Hide my name (out of rankings and every log)</label>`;
     $(".bar").before(bar);
     $("#hidename").onchange = e => api("/me", { method: "POST", body: JSON.stringify({ hide_name: e.target.checked }) }).then(() => ME.hide_name = e.target.checked ? 1 : 0);
   }
