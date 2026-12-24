@@ -12,6 +12,22 @@ const MAX_LOG = 1_500_000;                                          // (bytes of
 const SERVERS = ["CatsEyeXI"];
 const JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"];
 
+// The sections of the site: where a fight happened. Domain Invasion by its bosses' names (it moves between zones),
+// the others by zone id. Everything else is "Other".
+const AREAS = [
+  { id: "di", name: "Domain Invasion", bosses: ["Achuka", "Yumcax", "Hurkan", "Kumhau", "Colkhab", "Tchakka"] },
+  { id: "sky", name: "Sky", zones: [130, 177, 178] },
+  { id: "sky2", name: "Sky 2.0", zones: [289] },
+  { id: "sea", name: "Sea", zones: [33, 34, 35] },
+  { id: "abyssea", name: "Abyssea", zones: [15, 45, 132, 215, 216, 217, 218, 253, 254, 255] },
+  { id: "other", name: "Other" },
+];
+function areaOf(mob, zone) {
+  for (const a of AREAS) if (a.bosses && a.bosses.includes(mob)) return a.id;
+  for (const a of AREAS) if (a.zones && a.zones.includes(zone | 0)) return a.id;
+  return "other";
+}
+
 function rnd(n, abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") {
   const b = new Uint8Array(n); crypto.getRandomValues(b);
   return [...b].map(x => abc[x % abc.length]).join("");
@@ -41,9 +57,11 @@ export class FightLogs {
       CREATE INDEX IF NOT EXISTS logs_created ON logs(created);
       CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER, t INTEGER);
     `);
-    for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT", "my_val REAL", "my_role TEXT", "my_heal REAL DEFAULT 0", "killed INTEGER DEFAULT 0", "kill_ls INTEGER"]) {          // (added later: the uploader's own best weapon skill)
+    for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT", "my_val REAL", "my_role TEXT", "my_heal REAL DEFAULT 0", "killed INTEGER DEFAULT 0", "kill_ls INTEGER", "zone INTEGER DEFAULT 0", "area TEXT"]) {          // (added later)
       try { this.sql.exec("ALTER TABLE logs ADD COLUMN " + c); } catch (e) {}
     }
+    for (const r of this.sql.exec("SELECT id, mob, zone FROM logs WHERE area IS NULL").toArray())   // (older logs: their section)
+      this.sql.exec("UPDATE logs SET area = ? WHERE id = ?", areaOf(r.mob, r.zone), r.id);
   }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0] || null; }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
@@ -162,11 +180,11 @@ export class FightLogs {
         const kl = f.linkshells && f.linkshells[0] && this.one("SELECT id FROM ls WHERE name = ? AND server = ?", clean(f.linkshells[0]), ch.server);
         const id = rnd(8, "abcdefghijkmnpqrstuvwxyz23456789");
         this.sql.exec(`INSERT INTO logs (id, char_id, server, mob, dur, total, dps, my_dps, my_job, members, best_ws, best_ws_name, deaths, created, fought, vis, ls_id, data, my_ws, my_ws_name,
-            my_val, my_role, my_heal, killed, kill_ls)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            my_val, my_role, my_heal, killed, kill_ls, zone, area)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id, ch.id, ch.server, s.mob, s.dur, s.total, s.dps, s.my_dps, s.my_job, s.members, s.best_ws, s.best_ws_name, s.deaths,
           Date.now(), (f.fought | 0) * 1000 || Date.now(), vis, lsId, raw, s.my_ws, s.my_ws_name,
-          s.my_val, s.my_role, s.my_heal, f.killed ? 1 : 0, kl ? kl.id : null);
+          s.my_val, s.my_role, s.my_heal, f.killed ? 1 : 0, kl ? kl.id : null, f.zone | 0, areaOf(s.mob, f.zone));
         return json({ ok: true, id, url: "/logs/?log=" + id });
       }
 
@@ -185,6 +203,8 @@ export class FightLogs {
         } else where.push("l.vis = 'public'");
         if (q.get("server")) { where.push("l.server = ?"); args.push(clean(q.get("server"))); }
         if (q.get("job")) { const j = JOBS.indexOf(String(q.get("job")).toUpperCase()); if (j > 0) { where.push("l.my_job = ?"); args.push(j); } }
+        if (q.get("area")) { where.push("l.area = ?"); args.push(clean(q.get("area"), 12)); }
+        if (q.get("boss")) { where.push("l.mob = ?"); args.push(clean(q.get("boss"))); }
         if (q.get("mob")) { where.push("l.mob LIKE ?"); args.push("%" + clean(q.get("mob")).replace(/[%_]/g, "") + "%"); }
         if (q.get("before")) { where.push("l.created < ?"); args.push(q.get("before") | 0); }
         const rows = this.all(`SELECT l.id, l.mob, l.dur, l.total, l.dps, l.my_dps, l.my_job, l.members, l.best_ws, l.best_ws_name, l.deaths, l.created,
@@ -232,6 +252,13 @@ export class FightLogs {
                       members: mem.filter(x => x.show_name || inLs).map(x => ({ name: x.name, job: JOBS[x.job] || "" })) });
       }
       // ---- leaderboards: only the uploader's own numbers, only public logs, fights of 30 s or more, each character once (their best)
+      if (p === "/areas" && m === "GET") {                          // (the sections, and the bosses fought in each)
+        const rows = this.all(`SELECT area, mob, COUNT(*) AS n, SUM(killed) AS kills, MIN(CASE WHEN killed = 1 THEN dur END) AS fastest,
+            MAX(my_dps) AS top_dps, MAX(created) AS last FROM logs WHERE vis = 'public' GROUP BY area, mob ORDER BY n DESC`);
+        const out = AREAS.map(a => ({ id: a.id, name: a.name, n: 0, bosses: [] }));
+        for (const r of rows) { const a = out.find(x => x.id === (r.area || "other")) || out[out.length - 1]; a.n += r.n; a.bosses.push(r); }
+        return json({ areas: out });
+      }
       if (p === "/boards" && m === "GET") {
         const q = url.searchParams;
         const kind = q.get("kind") || "dps";
@@ -239,6 +266,7 @@ export class FightLogs {
         const j = JOBS.indexOf(String(q.get("job") || "").toUpperCase());
         if (j > 0) { where.push("l.my_job = ?"); args.push(j); }
         if (q.get("mob")) { where.push("l.mob = ?"); args.push(clean(q.get("mob"))); }
+        if (q.get("area")) { where.push("l.area = ?"); args.push(clean(q.get("area"), 12)); }
         const since = { week: 7, month: 30 }[q.get("since")];
         if (since) { where.push("l.created >= ?"); args.push(Date.now() - since * DAY); }
         if (q.get("server")) { where.push("l.server = ?"); args.push(clean(q.get("server"))); }
@@ -272,6 +300,7 @@ export class FightLogs {
         if (kind === "kills") {                                     // (each linkshell's fastest kill of each boss)
           const w2 = ["l.killed = 1", "l.vis = 'public'", "l.kill_ls IS NOT NULL"], a2 = [];
           if (q.get("mob")) { w2.push("l.mob = ?"); a2.push(clean(q.get("mob"))); }
+          if (q.get("area")) { w2.push("l.area = ?"); a2.push(clean(q.get("area"), 12)); }
           if (since) { w2.push("l.created >= ?"); a2.push(Date.now() - since * DAY); }
           const rows = this.all(`SELECT * FROM (SELECT l.id, l.mob, l.dur, l.created, ls.id AS ls_id, ls.name, ls.server, c.name AS who,
               ROW_NUMBER() OVER (PARTITION BY l.kill_ls, l.mob ORDER BY l.dur, l.created) AS rn

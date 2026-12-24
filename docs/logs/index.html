@@ -132,6 +132,10 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
 .card .nums>div{white-space:nowrap}
 .card .nums .cs{margin-left:auto;text-align:right}
 .card .nums .cs .sc{font-size:inherit}
+.areas{margin-bottom:10px}
+.areas .card .mob{font-size:24px}
+h3.sec{font-weight:400;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:30px 0 14px}
+.kicker a{color:inherit;text-decoration:none} .kicker a:hover{color:var(--paper)}
 footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -213,6 +217,7 @@ function listView(ls) {
       <h1><span id="ltitle">${ls ? "Linkshell" : "Fight logs"}</span></h1>
       <p class="sub" id="lsub">${ls ? "" : "Fights shared from YunaUI's fight report: damage over time, weapon skills, skillchains, HP and deaths. In game: open <b>Report</b> on the Damage Meter, then <b>Upload</b>."}</p>
     </header>
+    ${ls ? "" : `<div class="list areas" id="areas"></div><h3 class="sec">Latest fights</h3>`}
     <div class="bar">
       ${ls ? "" : `<div class="tabs" id="tabs">
         <button data-t="all">All</button>${ME ? `<button data-t="mine">My logs</button>${(ME.ls || []).map(l => `<button data-t="ls${l.id}">${esc(l.name)}</button>`).join("")}` : ""}
@@ -223,6 +228,7 @@ function listView(ls) {
     </div>
     <div class="list" id="list"><div class="empty">Loading...</div></div>`;
   if (!ls) {
+    areas().then(l => { const el = $("#areas"); if (el) el.innerHTML = areaTiles(l); }).catch(() => {});
     if (TAB !== "all" && !ME) TAB = "all";
     document.querySelectorAll("#tabs button").forEach(b => {
       b.setAttribute("aria-selected", b.dataset.t === TAB);
@@ -250,7 +256,11 @@ async function fillList(ls) {
   try {
     const d = await api("/logs?" + q);
     if (!d.logs.length) { el.innerHTML = `<div class="empty">${TAB === "mine" ? "You haven't uploaded a fight yet. In game: Report on the Damage Meter, then Upload." : "No fights here yet."}</div>`; return; }
-    el.innerHTML = d.logs.map(l => `
+    el.innerHTML = cardsHtml(d.logs);
+  } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function cardsHtml(logs) {
+  return logs.map(l => `
       <a class="card glass" href="?log=${l.id}">
         ${l.vis !== "public" ? `<span class="tag">${l.vis === "ls" ? "Linkshell" : "Private"}</span>` : ""}
         <div class="mob">${esc(l.mob)}</div>
@@ -263,6 +273,66 @@ async function fillList(ls) {
           <div class="cs" title="${esc(l.who)}'s score for this fight: the share of other ${esc(l.my_job || "")} players whose best fight it beats">Score<b>${scb(l.score)}</b></div>
         </div>
       </a>`).join("");
+}
+
+// ---------- sections (Domain Invasion, Sky, Sky 2.0, Sea, Abyssea, Other) and their bosses
+const AREA_TXT = { di: "The Domain Invasion bosses.", sky: "Ru'Aun Gardens, Ve'Lugannon Palace and the Shrine of Ru'Avitau.",
+  sky2: "Escha - Ru'Aun Gardens.", sea: "Al'Taieu, the Grand Palace of Hu'Xzoi and the Garden of Ru'Hmet.", abyssea: "Every Abyssea zone.", other: "Everything else." };
+let AREAS_P = null;
+const areas = () => AREAS_P || (AREAS_P = api("/areas").then(d => d.areas));
+function areaTiles(list) {
+  return list.map(a => `<a class="card glass area" href="?area=${a.id}">
+      <div class="mob">${esc(a.name)}</div>
+      <div class="who">${esc(AREA_TXT[a.id] || "")}</div>
+      <div class="nums"><div>Fights<b>${fmt(a.n)}</b></div><div>Bosses<b>${a.bosses.length}</b></div></div>
+      <div class="who" style="margin-top:8px">${a.bosses.slice(0, 4).map(b => esc(b.mob)).join(" · ") || "No fights yet"}</div></a>`).join("");
+}
+async function areaView(id) {
+  const app = $("#app");
+  app.innerHTML = `<div class="empty" style="padding:120px 0">Loading...</div>`;
+  const list = await areas().catch(e => { app.innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}</div>`; });
+  if (!list) return;
+  const a = list.find(x => x.id === id) || list[list.length - 1];
+  document.title = `${a.name} · Fight Logs · YunaUI`;
+  app.innerHTML = `
+    <header class="top"><div class="kicker"><a href="/logs/">Fight logs</a> · Section</div><h1><span>${esc(a.name)}</span></h1>
+      <p class="sub">${esc(AREA_TXT[a.id] || "")} Pick a boss to see its fights, top DPS and fastest kills.</p></header>
+    <div class="list">${a.bosses.map(b => `<a class="card glass" href="?area=${a.id}&boss=${encodeURIComponent(b.mob)}">
+        <div class="mob">${esc(b.mob)}</div><div class="who">last fought ${ago(b.last)}</div>
+        <div class="nums"><div>Fights<b>${fmt(b.n)}</b></div><div>Kills<b>${fmt(b.kills || 0)}</b></div>
+          <div>Fastest kill<b>${b.fastest ? clock(b.fastest) : "-"}</b></div><div>Top DPS<b>${b.top_dps ? fmt(b.top_dps) : "-"}</b></div></div></a>`).join("")
+      || `<div class="empty">No fights here yet. In game: Report on the Damage Meter, then Upload.</div>`}</div>`;
+}
+async function bossView(id, boss) {
+  const list = await areas().catch(() => []);
+  const a = list.find(x => x.id === id) || { id, name: "Fight logs" };
+  document.title = `${boss} · Fight Logs · YunaUI`;
+  const TABS = [["fights", "Fights"], ["dps", "Top DPS"], ["kills", "Fastest kills"], ["party", "Party DPS"]];
+  const tab = new URLSearchParams(location.search).get("tab") || "fights";
+  $("#app").innerHTML = `
+    <header class="top"><div class="kicker"><a href="/logs/">Fight logs</a> · <a href="?area=${a.id}">${esc(a.name)}</a></div><h1><span>${esc(boss)}</span></h1></header>
+    <div class="bar"><div class="tabs">${TABS.map(t => `<button data-k="${t[0]}" aria-selected="${t[0] === tab}">${t[1]}</button>`).join("")}</div></div>
+    <div id="bbody"><div class="empty">Loading...</div></div>`;
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    const q = new URLSearchParams(location.search); q.set("tab", b.dataset.k); history.pushState(null, "", "?" + q); bossView(id, boss);
+  });
+  const el = $("#bbody");
+  try {
+    if (tab === "fights") {
+      const d = await api("/logs?" + new URLSearchParams({ boss }));
+      el.innerHTML = d.logs.length ? `<div class="list">${cardsHtml(d.logs)}</div>` : `<div class="empty">No fights yet.</div>`;
+      return;
+    }
+    const d = await api("/boards?" + new URLSearchParams({ kind: tab, mob: boss }));
+    const head = { dps: ["Character", "Job", "Time", "DPS"], kills: ["Linkshell", "Uploaded by", "", "Time"], party: ["Uploaded by", "", "Time", "Party DPS"] }[tab];
+    const row = r => ({
+      dps: [charA(r.who, r.server), esc(r.my_job), `<a href="?log=${r.id}">${clock(r.dur)}</a>`, fmt(r.v)],
+      kills: [`<a href="?ls=${r.ls_id}">${esc(r.name)}</a>`, charA(r.who, r.server), "", `<a href="?log=${r.id}">${clock(r.dur)}</a>`],
+      party: [charA(r.who, r.server), "", `<a href="?log=${r.id}">${clock(r.dur)}</a>`, fmt(r.v)],
+    }[tab]);
+    el.innerHTML = `<div class="glass tablewrap"><table class="lb"><thead><tr><th class="rk">#</th>${head.map((h, i) => `<th${i >= 2 ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${
+      d.rows.length ? d.rows.map((r, i) => `<tr><td class="rk">${i + 1}</td>${row(r).map((c, j) => `<td class="${j === 0 ? "big" : ""}${j >= 2 ? " r" : ""}${j === 3 ? " big" : ""}">${c}</td>`).join("")}</tr>`).join("")
+      : `<tr><td colspan="5" class="empty">${tab === "kills" ? "No kills yet: fights that ended with the boss dead, uploaded with a linkshell equipped." : "Nobody here yet."}</td></tr>`}</tbody></table></div>`;
   } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 
@@ -444,6 +514,8 @@ function drawGraph(svg, R, focus) {
 function route() {
   const q = new URLSearchParams(location.search);
   if (q.get("log")) return logView(q.get("log"));
+  if (q.get("area") && q.get("boss")) { $("#nlogs").classList.add("on"); return bossView(q.get("area"), q.get("boss")); }
+  if (q.get("area")) { $("#nlogs").classList.add("on"); return areaView(q.get("area")); }
   if (q.get("ls")) return listView(q.get("ls") | 0);
   if (q.get("board")) { $("#nboard").classList.add("on"); return boardView(q.get("board")); }
   if (q.get("char")) return charView(q.get("char"), q.get("server") || "CatsEyeXI");
