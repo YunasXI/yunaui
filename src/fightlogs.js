@@ -12,19 +12,28 @@ const MAX_LOG = 1_500_000;                                          // (bytes of
 const SERVERS = ["CatsEyeXI"];
 const JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"];
 
-// The sections of the site: where a fight happened. Domain Invasion by its bosses' names (it moves between zones),
-// the others by zone id. Everything else is "Other".
+// The sections of the site: where a fight happened (from the CatsEyeXI wiki's content pages). A boss's name decides,
+// except where the zone has to (Sky 2.0 has the same gods as Sky, in Escha - Ru'Aun); then the zone; else "Other".
 const AREAS = [
-  { id: "di", name: "Domain Invasion", bosses: ["Achuka", "Yumcax", "Hurkan", "Kumhau", "Colkhab", "Tchakka"] },
-  { id: "sky", name: "Sky", zones: [130, 177, 178] },
-  { id: "sky2", name: "Sky 2.0", zones: [289] },
-  { id: "sea", name: "Sea", zones: [33, 34, 35] },
-  { id: "abyssea", name: "Abyssea", zones: [15, 45, 132, 215, 216, 217, 218, 253, 254, 255] },
+  { id: "di", name: "Domain Invasion", zones: [261, 262, 263, 265, 266, 267],
+    bosses: ["Colkhab", "Tchakka", "Achuka", "Yumcax", "Hurkan", "Kumhau", "Velkk Intruder", "Amphisbaena", "Tamandua", "Battosai", "Gensai", "Tortuga", "Cryptodira"] },
+  { id: "sky", name: "Sky", zones: [130, 177, 178],
+    bosses: ["Despot", "Faust", "Mother Globe", "Olla Grande", "Ullikummi", "Zipacna", "Byakko", "Genbu", "Kirin", "Seiryu", "Suzaku"] },
+  { id: "sky2", name: "Sky 2.0", zones: [289], zoneFirst: true },
+  { id: "sea", name: "Sea", zones: [33, 34, 35],
+    bosses: ["Ix'aern (DRK)", "Jailer of Hope", "Jailer of Justice", "Jailer of Prudence", "Jailer of Love", "Absolute Virtue",
+             "Al'Phuabo", "Al'Hpemde", "Al'Xzomit", "Al'Aern", "Al'Zdei", "Proto-Omega", "Proto-Ultima"] },
+  { id: "abyssea", name: "Abyssea", zones: [15, 45, 132] },
+  { id: "dynamis", name: "Dynamis 2.0", zones: [39, 40, 41, 42, 134, 135, 185, 186, 187, 188] },
+  { id: "bahamut", name: "Bahamut 2.0", bosses: ["Bahamut"] },
+  { id: "fomor", name: "Fomor Kings", bosses: ["Tethra", "Ethniu", "Lugh", "Elatha", "Buarainech"] },
   { id: "other", name: "Other" },
 ];
 function areaOf(mob, zone) {
+  zone = zone | 0;
+  for (const a of AREAS) if (a.zoneFirst && a.zones.includes(zone)) return a.id;
   for (const a of AREAS) if (a.bosses && a.bosses.includes(mob)) return a.id;
-  for (const a of AREAS) if (a.zones && a.zones.includes(zone | 0)) return a.id;
+  for (const a of AREAS) if (a.zones && a.zones.includes(zone)) return a.id;
   return "other";
 }
 
@@ -60,8 +69,10 @@ export class FightLogs {
     for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT", "my_val REAL", "my_role TEXT", "my_heal REAL DEFAULT 0", "killed INTEGER DEFAULT 0", "kill_ls INTEGER", "zone INTEGER DEFAULT 0", "area TEXT"]) {          // (added later)
       try { this.sql.exec("ALTER TABLE logs ADD COLUMN " + c); } catch (e) {}
     }
-    for (const r of this.sql.exec("SELECT id, mob, zone FROM logs WHERE area IS NULL").toArray())   // (older logs: their section)
-      this.sql.exec("UPDATE logs SET area = ? WHERE id = ?", areaOf(r.mob, r.zone), r.id);
+    for (const r of this.sql.exec("SELECT id, mob, zone, area FROM logs").toArray()) {           // (every log's section, again: the lists can change)
+      const ar = areaOf(r.mob, r.zone);
+      if (ar !== r.area) this.sql.exec("UPDATE logs SET area = ? WHERE id = ?", ar, r.id);
+    }
   }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0] || null; }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
