@@ -172,7 +172,7 @@ footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-s
   <p style="margin-top:18px"><button class="btn small" onclick="closeLogin()">Cancel</button></p>
 </div></div>
 
-<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Everyone in the fight shows by name; a player who links their character can hide their name (it then shows as "Party member").</div></footer>
+<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Anyone can see the uploader's own numbers; the rest of the party shows player by player only to the uploader's linkshell. A player who links their character can also hide their name (it then shows as "Party member").</div></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -484,7 +484,7 @@ async function logView(id) {
       <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
       <button class="btn small" id="copy">Copy link</button>
       <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
-      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">"Party member" = a player who chose to hide their name.</span></div>`}`;
+      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">${d.limited ? `Only ${esc(d.who)}'s own numbers are shown here: the other players show only to ${esc(d.who)}'s linkshell. The rest of the party is added up in "Rest of party".` : `"Party member" = a player who chose to hide their name.`}</span></div>`}`;
   document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#rtabs button").forEach(x => x.setAttribute("aria-selected", x === b));
     const t = b.dataset.t;
