@@ -185,6 +185,11 @@ export class FightLogs {
         if (q.get("before")) { where.push("l.created < ?"); args.push(q.get("before") | 0); }
         const rows = this.all(`SELECT l.id, l.mob, l.dur, l.total, l.dps, l.my_dps, l.my_job, l.members, l.best_ws, l.best_ws_name, l.deaths, l.created,
             l.fought, l.vis, l.server, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
+        if (rows.length) {                                            // (each card shows its fight's score)
+          const sc = this.scored(0), ids = rows.map(r => r.id);
+          const got = new Map(this.all(`SELECT id, score FROM (${sc.sql}) WHERE id IN (${ids.map(() => "?").join(",")})`, ...sc.args, ...ids).map(x => [x.id, x.score]));
+          rows.forEach(r => r.score = got.has(r.id) ? got.get(r.id) : null);
+        }
         rows.forEach(r => r.my_job = JOBS[r.my_job] || "");
         return json({ logs: rows });
       }

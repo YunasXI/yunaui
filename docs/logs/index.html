@@ -129,6 +129,9 @@ table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
   .lb th,.lb td{padding:9px 8px} .lb .rk{width:28px}
   .prof{padding-top:28px} .ring{width:92px;height:92px} .ring b{font-size:32px}
 }
+.card .nums>div{white-space:nowrap}
+.card .nums .cs{margin-left:auto;text-align:right}
+.card .nums .cs .sc{font-size:inherit}
 footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -257,6 +260,7 @@ async function fillList(ls) {
           <div>Party DPS<b>${fmt(l.dps)}</b></div>
           <div>Best WS<b>${l.best_ws ? fmt(l.best_ws) : "-"}</b></div>
           ${l.deaths ? `<div>Deaths<b style="color:#ff7a7a">${l.deaths}</b></div>` : ""}
+          <div class="cs" title="${esc(l.who)}'s score for this fight: the share of other ${esc(l.my_job || "")} players whose best fight it beats">Score<b>${scb(l.score)}</b></div>
         </div>
       </a>`).join("");
   } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
