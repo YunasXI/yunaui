@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fight Logs · YunaUI</title>
+<meta name="description" content="Fight logs from YunaUI's fight report: damage over time, weapon skills, skillchains, HP and deaths, shared by CatsEyeXI players.">
+<meta name="theme-color" content="#0d0c12">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d0c12'/%3E%3Cpath d='M16 14l16 20 16-20M32 34v16' stroke='%23e0409a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"Adventor";src:url("/assets/texgyreadventor-regular.otf") format("opentype");font-display:swap}
+:root{--ink:#0d0c12;--ink2:#15131c;--line:#2a2633;--paper:#ece7df;--muted:#9a93a6;--mag:#e0409a;--vio:#a35cff;--red:#d8203a;--gold:#f3c74a;--ok:#5fd59a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:var(--paper);font:15px/1.55 "Adventor","Century Gothic","Avenir Next",system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(900px 500px at 85% -10%,rgba(163,92,255,.16),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(216,32,58,.12),transparent 60%)}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(10px);background:rgba(13,12,18,.72);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-size:20px;letter-spacing:.04em}
+.brand b{font-weight:400;color:var(--mag)}
+nav .links{display:flex;gap:20px;margin-left:auto;font-size:13px;letter-spacing:.08em;text-transform:uppercase;align-items:center}
+nav .links a{text-decoration:none;color:var(--muted)} nav .links a:hover,nav .links a.on{color:var(--paper)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:4px;text-decoration:none;cursor:pointer;font:inherit;
+  letter-spacing:.08em;text-transform:uppercase;font-size:12px;border:1px solid var(--line);background:none;color:var(--paper);transition:.2s}
+.btn.primary{background:linear-gradient(90deg,var(--red),var(--mag));border-color:transparent;box-shadow:0 0 24px rgba(224,64,154,.3)}
+.btn.primary:hover{box-shadow:0 0 36px rgba(224,64,154,.55)} .btn:not(.primary):hover{border-color:var(--mag)}
+.btn.small{padding:6px 11px;font-size:11px}
+.kicker{font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:var(--mag)}
+h1{font-weight:400;font-size:clamp(36px,6vw,62px);line-height:1.05;margin:10px 0 8px}
+h1 span{background:linear-gradient(90deg,#fff,#f2b7da 55%,var(--vio));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);max-width:66ch}
+header.top{padding:54px 0 26px}
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));border:1px solid var(--line);border-radius:10px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 22px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);background:#110f17;border:1px solid var(--line);padding:8px 15px;border-radius:999px;cursor:pointer}
+.tabs button[aria-selected=true]{color:#fff;border-color:var(--mag);background:rgba(224,64,154,.14);box-shadow:0 0 16px rgba(224,64,154,.22)}
+.bar input,.bar select{font:inherit;font-size:13px;color:var(--paper);background:#110f17;border:1px solid var(--line);border-radius:6px;padding:8px 11px;outline:none}
+.bar input:focus,.bar select:focus{border-color:var(--mag)}
+.grow{flex:1}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;padding-bottom:70px}
+.card{padding:16px 18px;text-decoration:none;display:block;transition:.2s;position:relative;overflow:hidden}
+.card:hover{border-color:rgba(224,64,154,.6);transform:translateY(-2px);box-shadow:0 12px 40px rgba(0,0,0,.4),0 0 30px rgba(224,64,154,.1)}
+.card .mob{font-size:20px;letter-spacing:.02em}
+.card .who{color:var(--muted);font-size:13px;margin-top:2px}
+.card .nums{display:flex;gap:18px;margin-top:12px}
+.card .nums div{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.card .nums b{display:block;font-weight:400;font-size:18px;color:var(--paper);letter-spacing:0;text-transform:none}
+.card .tag{position:absolute;top:14px;right:16px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.empty{color:var(--muted);padding:40px 0;text-align:center;grid-column:1/-1}
+/* report */
+.rep-head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;padding:40px 0 18px}
+.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chip{padding:10px 16px;min-width:120px}
+.chip span{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.chip b{font-weight:400;font-size:22px}
+.chip.bad b{color:#ff7a7a}
+.rep{display:grid;grid-template-columns:270px 1fr;gap:14px}
+@media(max-width:900px){.rep{grid-template-columns:1fr}}
+.party{padding:12px}
+.party h3,.graph h3{font-weight:400;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:2px 6px 10px}
+.mem{padding:8px 10px;border-radius:7px;cursor:pointer;margin-bottom:2px}
+.mem:hover{background:rgba(255,255,255,.04)} .mem.on{background:rgba(255,255,255,.08)}
+.mem .l1{display:flex;align-items:center;gap:8px}
+.mem .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.mem .job{color:var(--muted);font-size:12px}
+.mem .dmg{margin-left:auto}
+.mem .l2{color:var(--muted);font-size:12px;margin-left:17px}
+.mem .meter{height:2px;background:rgba(255,255,255,.06);margin:6px 0 0 17px;border-radius:2px}
+.mem .meter i{display:block;height:100%;border-radius:2px}
+.graph{padding:12px 12px 6px;position:relative}
+.graph svg{display:block;width:100%;height:auto;user-select:none}
+.tip{position:fixed;pointer-events:none;z-index:50;background:rgba(20,18,28,.96);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:13px;white-space:pre;display:none;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.hl{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:14px 0 20px}
+@media(max-width:900px){.hl{grid-template-columns:repeat(2,1fr)}}
+.hl .glass{padding:12px 15px;border-top:1px solid rgba(224,64,154,.45)}
+.hl .glass.red{border-top-color:rgba(255,90,90,.5)} .hl .glass.gold{border-top-color:rgba(243,199,74,.55)}
+.hl span{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.hl b{display:block;font-weight:400;font-size:22px;margin:2px 0}
+.hl small{color:var(--muted);font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.owner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;margin-bottom:60px}
+.owner select{font:inherit;font-size:13px;color:var(--paper);background:#110f17;border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+.note{color:var(--muted);font-size:13px}
+/* login */
+.modal{position:fixed;inset:0;background:rgba(5,4,8,.72);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:40;padding:20px}
+.modal.on{display:flex}
+.box{max-width:470px;width:100%;padding:28px 30px;text-align:center;background:#14121b}
+.box h2{font-weight:400;font-size:26px;margin-bottom:6px}
+.code{font-size:30px;letter-spacing:.08em;margin:18px 0 6px;padding:14px;border:1px dashed rgba(224,64,154,.6);border-radius:8px;background:rgba(224,64,154,.06);cursor:pointer;user-select:all}
+.wait{color:var(--muted);font-size:13px;margin-top:12px}
+.wait i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mag);margin-right:7px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.me{display:flex;align-items:center;gap:10px;font-size:13px}
+.me .nm{color:var(--paper);text-transform:none;letter-spacing:.02em}
+.sw{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer}
+.sw input{accent-color:var(--mag)}
+/* boards + character */
+table.lb{width:100%;border-collapse:collapse;margin-bottom:70px}
+.lb th{font-weight:400;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line)}
+.lb td{padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.04)}
+.lb tr:hover td{background:rgba(255,255,255,.025)}
+.lb td.r,.lb th.r{text-align:right}
+.lb .rk{width:56px;color:var(--muted)}
+.lb tr:nth-child(1) .rk{color:var(--gold)} .lb tr:nth-child(2) .rk{color:#d9dde6} .lb tr:nth-child(3) .rk{color:#e3a36b}
+.lb a{text-decoration:none} .lb a:hover{color:var(--mag)}
+.big{font-size:18px}
+.sc{display:inline-block;min-width:44px;text-align:center;padding:2px 8px;border-radius:999px;font-size:14px;border:1px solid currentColor}
+.sc.s0{color:#9a93a6}.sc.s1{color:#66e09e}.sc.s2{color:#6bb8ff}.sc.s3{color:#b88aff}.sc.s4{color:#ff9450}.sc.s5{color:#f3c74a;box-shadow:0 0 14px rgba(243,199,74,.35)}
+.prof{display:flex;flex-wrap:wrap;gap:22px;align-items:center;padding:46px 0 22px}
+.ring{width:120px;height:120px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px solid currentColor;box-shadow:0 0 34px rgba(224,64,154,.15)}
+.ring b{font-weight:400;font-size:42px;line-height:1}.ring span{font-size:10px;letter-spacing:.2em;text-transform:uppercase;opacity:.8}
+.jobs{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 24px}
+.jobs .glass{padding:10px 16px;min-width:130px}
+.jobs span{display:block;font-size:11px;letter-spacing:.16em;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="/">Yuna<b>UI</b></a>
+  <div class="links">
+    <a href="/">Home</a>
+    <a href="/logs/" id="nlogs">Fight logs</a>
+    <a href="/logs/?board=score" id="nboard">Leaderboards</a>
+    <span id="account"></span>
+  </div>
+</div></nav>
+
+<main class="wrap" id="app"></main>
+<div class="tip" id="tip"></div>
+
+<div class="modal" id="login"><div class="box glass">
+  <div class="kicker">Log in with your character</div>
+  <h2>Type this in game</h2>
+  <p class="note">With YunaUI loaded, on the character you want to log in with:</p>
+  <div class="code" id="lcode" title="Click to copy">...</div>
+  <p class="note">The code works for 15 minutes. No passwords, nothing to sign up for.</p>
+  <div class="wait" id="lwait"><i></i>Waiting for your character...</div>
+  <p style="margin-top:18px"><button class="btn small" onclick="closeLogin()">Cancel</button></p>
+</div></div>
+
+<footer><div class="wrap">Fight logs come from YunaUI's fight report (Report on the Damage Meter, then Upload). Other players show as "Party member" unless they linked their character and allowed their name.</div></footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => Math.round(n || 0).toLocaleString("en-US");
+const clock = s => { s = Math.floor(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const ago = t => { const d = (Date.now() - t) / 1000; if (d < 60) return "just now"; if (d < 3600) return Math.floor(d / 60) + " min ago"; if (d < 86400) return Math.floor(d / 3600) + " h ago"; return Math.floor(d / 86400) + " d ago"; };
+const PAL = ["#f5bd52", "#6bb8ff", "#ff7099", "#66e09e", "#b88aff", "#ff9450", "#5cdbe6", "#ebe68f", "#db8fdb", "#9ecc75", "#b3b3c7", "#fab3b3"];
+const JOBS = ["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"];
+const api = (p, o = {}) => fetch("/api/fl" + p, { credentials: "same-origin", ...o, headers: { "content-type": "application/json", ...(o.headers || {}) } })
+  .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || r.statusText); return d; });
+let ME = null;
+const tier = v => v == null ? 0 : v >= 99 ? 5 : v >= 95 ? 4 : v >= 75 ? 3 : v >= 50 ? 2 : 1;
+const scb = v => v == null ? `<span class="sc s0" title="A score shows once 3 other players have public fights on that job (30 s or more)">-</span>` : `<span class="sc s${tier(v)}">${v}</span>`;
+const charA = (name, server) => `<a href="?char=${encodeURIComponent(name)}${server && server !== "CatsEyeXI" ? "&server=" + encodeURIComponent(server) : ""}">${esc(name)}</a>`;
+
+// ---------- account
+async function loadMe() {
+  try { ME = (await api("/me")).me; } catch { ME = null; }
+  const a = $("#account");
+  if (!ME) { a.innerHTML = `<button class="btn small primary" onclick="openLogin()">Log in</button>`; return; }
+  a.innerHTML = `<span class="me"><span class="nm">${esc(ME.name)}</span>${ME.job ? `<span style="color:var(--muted)">${esc(ME.job)}</span>` : ""}
+    <button class="btn small" onclick="logout()">Log out</button></span>`;
+}
+let pollT = null;
+async function openLogin() {
+  $("#login").classList.add("on");
+  $("#lcode").textContent = "..."; $("#lwait").innerHTML = "<i></i>Waiting for your character...";
+  try {
+    const d = await api("/login/start", { method: "POST" });
+    $("#lcode").textContent = "/yui link " + d.code;
+    $("#lcode").onclick = () => navigator.clipboard && navigator.clipboard.writeText("/yui link " + d.code);
+    clearInterval(pollT);
+    pollT = setInterval(async () => {
+      const r = await api("/login/poll?id=" + d.poll).catch(() => ({}));
+      if (r.done) { clearInterval(pollT); closeLogin(); await loadMe(); route(); }
+      else if (r.expired) { clearInterval(pollT); $("#lwait").textContent = "That code ran out. Close this and press Log in again."; }
+    }, 2000);
+  } catch (e) { $("#lwait").textContent = e.message; }
+}
+function closeLogin() { clearInterval(pollT); $("#login").classList.remove("on"); }
+async function logout() { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; await loadMe(); route(); }
+
+// ---------- the list
+let TAB = "all";
+function listView(ls) {
+  const app = $("#app");
+  app.innerHTML = `
+    <header class="top">
+      <div class="kicker">${ls ? "Linkshell" : "Community"}</div>
+      <h1><span id="ltitle">${ls ? "Linkshell" : "Fight logs"}</span></h1>
+      <p class="sub" id="lsub">${ls ? "" : "Fights shared from YunaUI's fight report: damage over time, weapon skills, skillchains, HP and deaths. In game: open <b>Report</b> on the Damage Meter, then <b>Upload</b>."}</p>
+    </header>
+    <div class="bar">
+      ${ls ? "" : `<div class="tabs" id="tabs">
+        <button data-t="all">All</button>${ME ? `<button data-t="mine">My logs</button>${(ME.ls || []).map(l => `<button data-t="ls${l.id}">${esc(l.name)}</button>`).join("")}` : ""}
+      </div>`}
+      <span class="grow"></span>
+      <input id="fmob" placeholder="Monster..." size="16">
+      <select id="fjob"><option value="">Any job</option>${JOBS.map(j => `<option>${j}</option>`).join("")}</select>
+    </div>
+    <div class="list" id="list"><div class="empty">Loading...</div></div>`;
+  if (!ls) {
+    if (TAB !== "all" && !ME) TAB = "all";
+    document.querySelectorAll("#tabs button").forEach(b => {
+      b.setAttribute("aria-selected", b.dataset.t === TAB);
+      b.onclick = () => { TAB = b.dataset.t; listView(); };
+    });
+  }
+  let t = null;
+  const go = () => { clearTimeout(t); t = setTimeout(() => fillList(ls), 250); };
+  $("#fmob").oninput = go; $("#fjob").onchange = go;
+  fillList(ls);
+  if (ls) api("/ls/" + ls).then(d => {
+    $("#ltitle").textContent = d.name;
+    $("#lsub").innerHTML = `${esc(d.server)} · ${d.count} member${d.count === 1 ? "" : "s"} on YunaUI` +
+      (d.members.length ? `<br><span style="color:var(--paper)">${d.members.map(m => esc(m.name) + (m.job ? ` <span style="color:var(--muted)">${esc(m.job)}</span>` : "")).join(" · ")}</span>` : "");
+  }).catch(e => { $("#lsub").textContent = e.message; });
+}
+async function fillList(ls) {
+  const q = new URLSearchParams();
+  if (ls) q.set("ls", ls);
+  else if (TAB === "mine") q.set("mine", "1");
+  else if (TAB.startsWith("ls")) q.set("ls", TAB.slice(2));
+  if ($("#fmob").value) q.set("mob", $("#fmob").value);
+  if ($("#fjob").value) q.set("job", $("#fjob").value);
+  const el = $("#list");
+  try {
+    const d = await api("/logs?" + q);
+    if (!d.logs.length) { el.innerHTML = `<div class="empty">${TAB === "mine" ? "You haven't uploaded a fight yet. In game: Report on the Damage Meter, then Upload." : "No fights here yet."}</div>`; return; }
+    el.innerHTML = d.logs.map(l => `
+      <a class="card glass" href="?log=${l.id}">
+        ${l.vis !== "public" ? `<span class="tag">${l.vis === "ls" ? "Linkshell" : "Private"}</span>` : ""}
+        <div class="mob">${esc(l.mob)}</div>
+        <div class="who">${esc(l.who)}${l.my_job ? " · " + esc(l.my_job) : ""} · ${l.members} in party · ${ago(l.created)}</div>
+        <div class="nums">
+          <div>Time<b>${clock(l.dur)}</b></div>
+          <div>Party DPS<b>${fmt(l.dps)}</b></div>
+          <div>Best WS<b>${l.best_ws ? fmt(l.best_ws) : "-"}</b></div>
+          ${l.deaths ? `<div>Deaths<b style="color:#ff7a7a">${l.deaths}</b></div>` : ""}
+        </div>
+      </a>`).join("");
+  } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// ---------- one report
+function crunch(f) {
+  const dur = Math.max(1, f.dur || 1), n = Math.max(1, Math.ceil(dur));
+  const who = {}, order = [], sc = [], taken = {};
+  let bestHit = null, bestWs = null;
+  const jobOf = {}; (f.members || []).forEach(m => jobOf[m.name] = m.job);
+  for (const e of f.ev) {
+    const [s0, name, cat, d, kind, abil, tk] = e;
+    if (tk) { if (kind !== "miss") taken[name] = (taken[name] || 0) + d; continue; }
+    if (kind === "miss" || d <= 0) continue;
+    let w = who[name];
+    if (!w) { w = who[name] = { name, job: jobOf[name] || "", total: 0, sec: new Float64Array(n + 1), ws: [] }; order.push(w); }
+    const b = Math.min(n, Math.floor(s0) + 1); w.sec[b] += d; w.total += d;
+    if (!bestHit || d > bestHit.d) bestHit = { name, what: cat === "Skillchain" ? (abil || "") + " skillchain" : (abil || cat), d };
+    if (cat === "Weapon skill") { w.ws.push([s0, abil || "Weapon skill", d]); if (!bestWs || d > bestWs.d) bestWs = { name, what: abil || "Weapon skill", d }; }
+    else if (cat === "Skillchain") sc.push([s0, abil || "Skillchain", d, name]);
+  }
+  order.sort((a, b) => b.total - a.total);
+  let top = 1, sum = 0;
+  order.forEach((w, i) => {
+    w.col = PAL[i % PAL.length]; w.dps = w.total / dur; sum += w.total;
+    const line = new Float64Array(n + 1); let acc = 0;
+    for (let b = 1; b <= n; b++) { acc += w.sec[b] - (b > 6 ? w.sec[b - 6] : 0); line[b] = acc / Math.min(6, b); if (line[b] > top) top = line[b]; }
+    w.line = line;
+  });
+  let low = null;
+  for (const [name, h] of Object.entries(f.hp || {})) for (const p of h) if (p[1] > 0 && (!low || p[1] < low.hp)) low = { name, hp: p[1], t: p[0] };
+  let tkTop = null; for (const [name, d] of Object.entries(taken)) if (!tkTop || d > tkTop.d) tkTop = { name, d };
+  return { dur, n, who: order, top, sum, sc, bestHit, bestWs, low, tkTop, deaths: f.deaths || [], hp: f.hp || {} };
+}
+const niceStep = (span, want) => { const raw = span / Math.max(1, want), m = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-9))); for (const k of [1, 2, 5, 10]) if (raw <= k * m) return k * m; return 10 * m; };
+const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : Math.round(n);
+
+async function logView(id) {
+  const app = $("#app");
+  app.innerHTML = `<div class="empty" style="padding:120px 0">Loading the fight...</div>`;
+  let d;
+  try { d = await api("/logs/" + id); } catch (e) { app.innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}<br><br><a class="btn small" href="/logs/">All fight logs</a></div>`; return; }
+  const R = crunch(d.fight);
+  document.title = `${d.fight.mob} · Fight Logs · YunaUI`;
+  const nbest = R.sc.reduce((b, s) => !b || s[2] > b[2] ? s : b, null);
+  app.innerHTML = `
+    <div class="rep-head">
+      <div>
+        <div class="kicker"><a href="/logs/" style="text-decoration:none">Fight logs</a> · ${esc(d.server)}${d.ls ? " · " + esc(d.ls) : ""}</div>
+        <h1 style="margin-bottom:4px"><span>${esc(d.fight.mob)}</span></h1>
+        <div class="note">${clock(R.dur)} · uploaded by ${charA(d.who, d.server)}${d.job ? " · " + esc(d.job) : ""} · ${ago(d.created)}</div>
+      </div>
+      <div class="chips">
+        <div class="chip glass" title="The share of other ${esc(d.job || "")} players whose best fight this beats (100 = all of them)"><span>${esc(d.who)}'s score</span><b>${d.score == null ? "-" : `<span class="sc s${tier(d.score)}" style="font-size:20px">${d.score}</span>`}</b></div>
+        <div class="chip glass"><span>Party damage</span><b>${fmt(R.sum)}</b></div>
+        <div class="chip glass"><span>Party DPS</span><b>${fmt(R.sum / R.dur)}</b></div>
+        <div class="chip glass"><span>Taken</span><b>${fmt(d.fight.taken)}</b></div>
+        <div class="chip glass ${R.deaths.length ? "bad" : ""}"><span>Deaths</span><b>${R.deaths.length}</b></div>
+      </div>
+    </div>
+    <div class="rep">
+      <div class="party glass"><h3>Party</h3><div id="mems"></div></div>
+      <div class="graph glass"><h3>Damage per second</h3><svg id="g"></svg></div>
+    </div>
+    <div class="hl">
+      <div class="glass"><span>Biggest hit</span><b>${R.bestHit ? fmt(R.bestHit.d) : "-"}</b><small>${R.bestHit ? esc(R.bestHit.name + "  " + R.bestHit.what) : "no hits"}</small></div>
+      <div class="glass"><span>Best weapon skill</span><b>${R.bestWs ? fmt(R.bestWs.d) : "-"}</b><small>${R.bestWs ? esc(R.bestWs.name + "  " + R.bestWs.what) : "none used"}</small></div>
+      <div class="glass gold"><span>Skillchains</span><b>${R.sc.length}</b><small>${nbest ? "best: " + esc(nbest[1]) + "  " + fmt(nbest[2]) : "none this fight"}</small></div>
+      <div class="glass red"><span>Close call</span><b>${R.low ? R.low.hp + "% HP" : "-"}</b><small>${R.low ? esc(R.low.name) + "  at " + clock(R.low.t) : "nobody got hurt"}</small></div>
+      <div class="glass red"><span>Took the most</span><b>${R.tkTop ? fmt(R.tkTop.d) : "-"}</b><small>${R.tkTop ? esc(R.tkTop.name) : "no damage taken"}</small></div>
+    </div>
+    ${d.mine ? `<div class="owner glass"><span class="note">Your log:</span>
+      <select id="vis"><option value="public">Public</option><option value="ls">Linkshell only</option><option value="private">Only me</option></select>
+      <button class="btn small" id="copy">Copy link</button>
+      <span class="grow"></span><button class="btn small" id="del">Delete</button></div>` :
+      `<div class="owner glass"><button class="btn small" id="copy">Copy link</button><span class="note">Names of players who haven't allowed it show as "Party member".</span></div>`}`;
+  let sel = null;
+  const mems = $("#mems");
+  const drawMems = () => {
+    const best = R.who[0] ? R.who[0].total : 1;
+    mems.innerHTML = R.who.map(w => `<div class="mem ${sel === w.name ? "on" : ""}" data-n="${esc(w.name)}">
+      <div class="l1"><span class="dot" style="background:${w.col}"></span>${esc(w.name)} <span class="job">${esc(w.job)}</span><span class="dmg">${fmt(w.total)}</span></div>
+      <div class="l2">${fmt(w.dps)} DPS · ${Math.round(w.total * 100 / Math.max(1, R.sum))}%</div>
+      <div class="meter"><i style="width:${w.total * 100 / best}%;background:${w.col}"></i></div></div>`).join("") || `<div class="note" style="padding:6px">Nobody dealt damage.</div>`;
+    mems.querySelectorAll(".mem").forEach(el => {
+      el.onclick = () => { sel = sel === el.dataset.n ? null : el.dataset.n; drawMems(); graph(); };
+      el.onmouseenter = () => graph(el.dataset.n); el.onmouseleave = () => graph();
+    });
+  };
+  const graph = hov => drawGraph($("#g"), R, sel || hov || null);
+  drawMems(); graph();
+  addEventListener("resize", () => graph());
+  $("#copy").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(location.href); $("#copy").textContent = "Copied"; };
+  if (d.mine) {
+    $("#vis").value = d.vis;
+    $("#vis").onchange = () => api("/logs/" + id, { method: "POST", body: JSON.stringify({ vis: $("#vis").value }) });
+    $("#del").onclick = async () => { if (confirm("Delete this fight log for good?")) { await api("/logs/" + id, { method: "DELETE" }); location.href = "/logs/"; } };
+  }
+}
+
+function drawGraph(svg, R, focus) {
+  const W = Math.max(500, svg.parentNode.clientWidth - 24);
+  const lanes = R.who.filter(w => R.hp[w.name]).map(w => w.name);
+  Object.keys(R.hp).forEach(n => { if (!lanes.includes(n)) lanes.push(n); });
+  const L = lanes.slice(0, 8), LH = 9, LG = 7;
+  const lanesH = L.length ? L.length * (LH + LG) + 34 : 0;
+  const H = 340 + lanesH;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const px1 = 66, py1 = 16, px2 = W - 14, py2 = 330 - 28;
+  const X = s => px1 + (px2 - px1) * Math.max(0, Math.min(1, s / R.dur));
+  const topv = R.top * 1.12, Y = v => py2 - (py2 - py1) * Math.max(0, Math.min(1, v / topv));
+  let o = "";
+  const ys = niceStep(topv, 4);
+  for (let v = 0; v <= topv; v += ys) {
+    o += `<line x1="${px1}" x2="${px2}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,${v ? .05 : .14})"/>`;
+    if (v) o += `<text x="${px1 - 8}" y="${Y(v) + 4}" fill="#9a93a6" font-size="12" text-anchor="end">${short(v)}</text>`;
+  }
+  const xs = Math.max(5, niceStep(R.dur, 8));
+  for (let s = 0; s <= R.dur + .01; s += xs) o += `<text x="${X(s)}" y="${py2 + 20}" fill="#9a93a6" font-size="12" text-anchor="middle">${clock(s)}</text>`;
+  for (const s of R.sc) o += `<line x1="${X(s[0])}" x2="${X(s[0])}" y1="${py1}" y2="${py2}" stroke="rgba(243,199,74,.5)" stroke-dasharray="3 4"/><path d="M${X(s[0]) - 5} ${py1 - 8}h10l-5 7z" fill="#f3c74a"/>`;
+  for (const d of R.deaths) o += `<line x1="${X(d[0])}" x2="${X(d[0])}" y1="${py1}" y2="${py2}" stroke="rgba(255,90,90,.4)" stroke-width="1.5"/><circle cx="${X(d[0])}" cy="${py2}" r="5.5" fill="#ff5a5a"/>`;
+  const path = w => { let p = ""; for (let b = 1; b <= R.n; b++) p += (b === 1 ? "M" : "L") + X(b - .5).toFixed(1) + " " + Y(w.line[b]).toFixed(1); return p; };
+  for (let i = R.who.length - 1; i >= 0; i--) { const w = R.who[i]; if (w.name !== focus) o += `<path d="${path(w)}" fill="none" stroke="${w.col}" stroke-width="1.6" stroke-opacity="${focus ? .22 : .85}" stroke-linejoin="round"/>`; }
+  const fw = R.who.find(w => w.name === focus);
+  if (fw) {
+    o += `<defs><linearGradient id="fg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${fw.col}" stop-opacity=".28"/><stop offset="1" stop-color="${fw.col}" stop-opacity="0"/></linearGradient></defs>`;
+    o += `<path d="${path(fw)}L${X(R.n - .5)} ${py2}L${X(.5)} ${py2}Z" fill="url(#fg)"/><path d="${path(fw)}" fill="none" stroke="${fw.col}" stroke-width="2.6" stroke-linejoin="round"/>`;
+  }
+  for (const w of R.who) if (!focus || w.name === focus) for (const e of w.ws) {
+    const x = X(e[0]), y = Y(w.line[Math.min(R.n, Math.floor(e[0]) + 1)]), r = w.name === focus ? 6 : 5;
+    o += `<path class="pt" data-tip="${esc(w.name + "  " + e[1] + "\n" + fmt(e[2]) + " damage  at " + clock(e[0]))}" d="M${x} ${y - r}L${x + r} ${y}L${x} ${y + r}L${x - r} ${y}Z" fill="${w.col}" stroke="#fff" stroke-opacity=".8"/>`;
+  }
+  if (L.length) {
+    let ly = 330 + 22;
+    o += `<text x="12" y="${ly - 8}" fill="#9a93a6" font-size="11" letter-spacing="2">HP</text>`;
+    for (const nm of L) {
+      o += `<text x="${px1 - 8}" y="${ly + 8}" fill="${nm === focus ? "#ece7df" : "#9a93a6"}" font-size="11" text-anchor="end">${esc((lab => lab.length > 9 ? lab.slice(0, 8) + "." : lab)(nm.replace(/^Party member /, "Member ")))}</text>`;
+      o += `<rect x="${px1}" y="${ly}" width="${px2 - px1}" height="${LH}" rx="2" fill="rgba(255,255,255,.04)"/>`;
+      const h = R.hp[nm];
+      for (let j = 0; j < h.length; j++) {
+        const p = h[j], q = h[j + 1], x1 = X(p[0]), x2 = X(q ? q[0] : p[0] + 1), f = Math.max(0, Math.min(100, p[1])) / 100;
+        let r = f < .5 ? 1 : 1 - (f - .5) * 1.3, g = f < .5 ? .25 + f * 1.3 : .9, a = f >= .75 ? .35 : .9;
+        if (p[1] <= 0) { r = .35; g = .1; a = .9; }
+        o += `<rect class="pt" data-tip="${esc(nm + "  " + p[1] + "% HP  at " + clock(p[0]))}" x="${x1}" y="${ly}" width="${Math.max(1, x2 - x1 + .5)}" height="${LH}" fill="rgba(${r * 255 | 0},${g * 255 | 0},82,${a})"/>`;
+      }
+      ly += LH + LG;
+    }
+  }
+  o += `<line id="cx" x1="0" x2="0" y1="${py1}" y2="${py2}" stroke="rgba(255,255,255,.25)" visibility="hidden"/><rect id="hit" x="${px1}" y="${py1}" width="${px2 - px1}" height="${py2 - py1}" fill="transparent"/>`;
+  svg.innerHTML = o;
+  const tip = $("#tip");
+  const show = (ev, t) => { tip.textContent = t; tip.style.display = "block"; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, ev.clientX + 14) + "px"; tip.style.top = (ev.clientY + 14) + "px"; };
+  svg.querySelectorAll(".pt").forEach(el => { el.onmousemove = ev => show(ev, el.dataset.tip); el.onmouseleave = () => tip.style.display = "none"; });
+  const hit = svg.querySelector("#hit"), cx = svg.querySelector("#cx");
+  hit.onmousemove = ev => {
+    const bb = svg.getBoundingClientRect(), x = (ev.clientX - bb.left) * W / bb.width;
+    const s1 = (x - px1) / (px2 - px1) * R.dur, b = Math.max(1, Math.min(R.n, Math.floor(s1) + 1));
+    cx.setAttribute("x1", x); cx.setAttribute("x2", x); cx.setAttribute("visibility", "visible");
+    const lines = [clock(s1)];
+    for (const w of R.who) if (w.line[b] > 0) lines.push(`${w.name}  ${fmt(w.line[b])} DPS`);
+    const near = R.dur / 80 + .5;
+    for (const s of R.sc) if (Math.abs(s[0] - s1) < near) lines.push(`Skillchain: ${s[1]}  ${fmt(s[2])} (${s[3]})`);
+    for (const d of R.deaths) if (Math.abs(d[0] - s1) < near) lines.push(d[1] + " fell");
+    show(ev, lines.join("\n"));
+  };
+  hit.onmouseleave = () => { tip.style.display = "none"; cx.setAttribute("visibility", "hidden"); };
+}
+
+// ---------- my settings (when logged in, on the list)
+function route() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("log")) return logView(q.get("log"));
+  if (q.get("ls")) return listView(q.get("ls") | 0);
+  if (q.get("board")) { $("#nboard").classList.add("on"); return boardView(q.get("board")); }
+  if (q.get("char")) return charView(q.get("char"), q.get("server") || "CatsEyeXI");
+  $("#nlogs").classList.add("on");
+  listView();
+  if (ME) {
+    const bar = document.createElement("div");
+    bar.className = "owner glass";
+    bar.style.margin = "0 0 18px";
+    bar.innerHTML = `<span class="note">Logged in as <b style="color:var(--paper);font-weight:400">${esc(ME.name)}</b> · ${esc(ME.server)}${(ME.ls || []).length ? " · " + ME.ls.map(l => `<a href="?ls=${l.id}">${esc(l.name)}</a>`).join(", ") : ""}</span>
+      <span class="grow"></span><label class="sw"><input type="checkbox" id="showname" ${ME.show_name ? "checked" : ""}> Show my name in other people's logs</label>`;
+    $(".bar").before(bar);
+    $("#showname").onchange = e => api("/me", { method: "POST", body: JSON.stringify({ show_name: e.target.checked }) }).then(() => ME.show_name = e.target.checked ? 1 : 0);
+  }
+}
+// ---------- leaderboards
+const BOARDS = [
+  ["score", "Score", "A fight's score is the share of other players on that job whose best fight it beats (100 = better than all of them; it shows once 3 others have fights on that job). A character's score is the average of their best 10 scored fights, 3 at least."],
+  ["dps", "Top DPS", "Each character's best DPS in one fight (their own numbers only)."],
+  ["ws", "Weapon skills", "The biggest weapon skill each character landed."],
+  ["party", "Party DPS", "The whole party's damage per second, best fight of each uploader. Pick a monster to compare like with like."],
+  ["ls", "Linkshells", "Linkshells by their members' average score: healers and tanks count as much as damage dealers."],
+];
+async function boardView(kind) {
+  const B = BOARDS.find(b => b[0] === kind) || BOARDS[0]; kind = B[0];
+  const q0 = new URLSearchParams(location.search);
+  $("#app").innerHTML = `
+    <header class="top"><div class="kicker">Leaderboards</div><h1><span>${B[1]}</span></h1><p class="sub">${B[2]} Public fights of 30 seconds or more.</p></header>
+    <div class="bar">
+      <div class="tabs">${BOARDS.map(b => `<button data-k="${b[0]}" aria-selected="${b[0] === kind}">${b[1]}</button>`).join("")}</div>
+      <span class="grow"></span>
+      ${kind === "ls" ? "" : `<select id="bjob"><option value="">All jobs</option>${JOBS.map(j => `<option>${j}</option>`).join("")}</select>`}
+      ${kind === "party" ? `<select id="bmob"><option value="">Any monster</option></select>` : ""}
+      <select id="bsince"><option value="">All time</option><option value="month">This month</option><option value="week">This week</option></select>
+    </div>
+    <div class="glass"><table class="lb" id="lb"><tbody><tr><td class="empty">Loading...</td></tr></tbody></table></div>`;
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { history.pushState(null, "", "?board=" + b.dataset.k); boardView(b.dataset.k); });
+  ["#bjob", "#bmob", "#bsince"].forEach(id => { const el = $(id); if (el) { el.value = q0.get(id.slice(2)) || ""; el.onchange = () => fill(); } });
+  async function fill() {
+    const q = new URLSearchParams({ kind });
+    for (const id of ["job", "mob", "since"]) { const el = $("#b" + id); if (el && el.value) q.set(id, el.value); }
+    const d = await api("/boards?" + q).catch(e => ({ rows: [], error: e.message }));
+    const bm = $("#bmob");
+    if (bm && d.mobs && bm.options.length <= 1) { const v = bm.value; d.mobs.forEach(m => bm.add(new Option(`${m.mob} (${m.n})`, m.mob))); bm.value = v; }
+    const jobF = $("#bjob") && $("#bjob").value;
+    const head = {
+      score: `<th class="rk">#</th><th>Character</th><th>Job</th><th class="r">Fights</th><th class="r">Score</th>`,
+      dps: `<th class="rk">#</th><th>Character</th><th>Job</th><th>Fight</th><th class="r">DPS</th>`,
+      ws: `<th class="rk">#</th><th>Character</th><th>Weapon skill</th><th>Fight</th><th class="r">Damage</th>`,
+      party: `<th class="rk">#</th><th>Uploaded by</th><th>Monster</th><th class="r">Time</th><th class="r">Party DPS</th>`,
+      ls: `<th class="rk">#</th><th>Linkshell</th><th>Best member</th><th class="r">Members scored</th><th class="r">Score</th>`,
+    }[kind];
+    const row = (r, i) => ({
+      score: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(jobF || r.my_job)}</td><td class="r">${r.n}</td><td class="r">${scb(r.score)}</td>`,
+      dps: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(r.my_job)}</td><td><a href="?log=${r.id}">${esc(r.mob)}</a> <span class="note">${clock(r.dur)}</span></td><td class="r big">${fmt(r.v)}</td>`,
+      ws: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(r.my_ws_name || "")} <span class="note">${esc(r.my_job)}</span></td><td><a href="?log=${r.id}">${esc(r.mob)}</a></td><td class="r big">${fmt(r.v)}</td>`,
+      party: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td><a href="?log=${r.id}">${esc(r.mob)}</a></td><td class="r">${clock(r.dur)}</td><td class="r big">${fmt(r.v)}</td>`,
+      ls: `<td class="rk">${i + 1}</td><td class="big"><a href="?ls=${r.id}">${esc(r.name)}</a></td><td>${r.top ? charA(r.top, r.server) : ""}</td><td class="r">${r.n}</td><td class="r">${scb(r.score)}</td>`,
+    }[kind]);
+    $("#lb").innerHTML = `<thead><tr>${head}</tr></thead><tbody>${d.rows.length ? d.rows.map((r, i) => `<tr>${row(r, i)}</tr>`).join("") :
+      `<tr><td colspan="5" class="empty">${esc(d.error || "Nobody here yet: upload a public fight from the game to be the first.")}</td></tr>`}</tbody>`;
+  }
+  fill();
+}
+
+// ---------- a character's page
+async function charView(name, server) {
+  $("#app").innerHTML = `<div class="empty" style="padding:120px 0">Loading...</div>`;
+  let d;
+  try { d = await api(`/char?name=${encodeURIComponent(name)}&server=${encodeURIComponent(server)}`); }
+  catch (e) { $("#app").innerHTML = `<div class="empty" style="padding:120px 0">${esc(e.message)}<br><br><a class="btn small" href="/logs/?board=score">Leaderboards</a></div>`; return; }
+  document.title = `${d.name} · Fight Logs · YunaUI`;
+  $("#app").innerHTML = `
+    <div class="prof">
+      <div class="ring sc s${tier(d.score)}" title="Average of the best 10 public fights' scores (3 at least)"><b>${d.score ?? "-"}</b><span>Score</span></div>
+      <div><div class="kicker">${esc(d.server)}${d.ls.length ? " · " + d.ls.map(l => `<a href="?ls=${l.id}" style="text-decoration:none">${esc(l.name)}</a>`).join(" · ") : ""}</div>
+        <h1 style="margin:6px 0 2px"><span>${esc(d.name)}</span></h1>
+        <div class="note">${d.score == null ? "Needs 3 public fights of 30 s or more for a score." : `Score from ${d.scored} fight${d.scored === 1 ? "" : "s"}`} · on YunaUI since ${new Date(d.since).toLocaleDateString()}</div></div>
+    </div>
+    ${d.jobs.length ? `<div class="jobs">${d.jobs.map(j => `<div class="glass"><span>${esc(j.my_job)} · ${j.n} fight${j.n === 1 ? "" : "s"}</span>${scb(j.score)} <span style="display:inline;color:var(--paper);letter-spacing:0">best ${fmt(j.dps)} DPS</span></div>`).join("")}</div>` : ""}
+    <div class="glass"><table class="lb"><thead><tr><th>Fight</th><th>Job</th><th class="r">Time</th><th class="r">DPS</th><th>Best WS</th><th class="r">Score</th></tr></thead><tbody>
+      ${d.recent.length ? d.recent.map(r => `<tr><td class="big"><a href="?log=${r.id}">${esc(r.mob)}</a> <span class="note">${ago(r.created)}</span></td><td>${esc(r.my_job)}</td>
+        <td class="r">${clock(r.dur)}</td><td class="r">${fmt(r.my_dps)}</td><td>${r.my_ws ? fmt(r.my_ws) + ` <span class="note">${esc(r.my_ws_name || "")}</span>` : "-"}</td><td class="r">${scb(r.score)}</td></tr>`).join("")
+        : `<tr><td colspan="6" class="empty">No public fights yet.</td></tr>`}</tbody></table></div>`;
+}
+addEventListener("popstate", route);
+loadMe().then(route);
+</script>
+</body>
+</html>

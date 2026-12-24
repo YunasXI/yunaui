@@ -29,3 +29,4 @@ menu_dump.txt
 .wrangler/
 node_modules/
 .dev.vars
+!docs/logs/
