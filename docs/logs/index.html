@@ -264,6 +264,9 @@ function crunch(f) {
     if (cat === "Weapon skill") { w.ws.push([s0, abil || "Weapon skill", d]); if (!bestWs || d > bestWs.d) bestWs = { name, what: abil || "Weapon skill", d }; }
     else if (cat === "Skillchain") sc.push([s0, abil || "Skillchain", d, name]);
   }
+  for (const m of (f.members || [])) if (!who[m.name]) {            // (healers and the like: in the list with no damage)
+    const w = who[m.name] = { name: m.name, job: m.job || "", total: 0, sec: new Float64Array(n + 1), ws: [] }; order.push(w);
+  }
   order.sort((a, b) => b.total - a.total);
   let top = 1, sum = 0;
   order.forEach((w, i) => {
@@ -273,7 +276,8 @@ function crunch(f) {
     w.line = line;
   });
   let low = null;
-  for (const [name, h] of Object.entries(f.hp || {})) for (const p of h) if (p[1] > 0 && (!low || p[1] < low.hp)) low = { name, hp: p[1], t: p[0] };
+  const fell = new Set((f.deaths || []).map(d => d[1]));             // (a close call is someone who lived through it)
+  for (const [name, h] of Object.entries(f.hp || {})) if (!fell.has(name)) for (const p of h) if (p[1] > 0 && (!low || p[1] < low.hp)) low = { name, hp: p[1], t: p[0] };
   let tkTop = null; for (const [name, d] of Object.entries(taken)) if (!tkTop || d > tkTop.d) tkTop = { name, d };
   return { dur, n, who: order, top, sum, sc, bestHit, bestWs, low, tkTop, deaths: f.deaths || [], hp: f.hp || {} };
 }
@@ -311,7 +315,7 @@ async function logView(id) {
       <div class="glass"><span>Biggest hit</span><b>${R.bestHit ? fmt(R.bestHit.d) : "-"}</b><small>${R.bestHit ? esc(R.bestHit.name + "  " + R.bestHit.what) : "no hits"}</small></div>
       <div class="glass"><span>Best weapon skill</span><b>${R.bestWs ? fmt(R.bestWs.d) : "-"}</b><small>${R.bestWs ? esc(R.bestWs.name + "  " + R.bestWs.what) : "none used"}</small></div>
       <div class="glass gold"><span>Skillchains</span><b>${R.sc.length}</b><small>${nbest ? "best: " + esc(nbest[1]) + "  " + fmt(nbest[2]) : "none this fight"}</small></div>
-      <div class="glass red"><span>Close call</span><b>${R.low ? R.low.hp + "% HP" : "-"}</b><small>${R.low ? esc(R.low.name) + "  at " + clock(R.low.t) : "nobody got hurt"}</small></div>
+      <div class="glass red"><span>Close call</span><b>${R.low ? R.low.hp + "% HP" : "-"}</b><small>${R.low ? esc(R.low.name) + "  at " + clock(R.low.t) : R.deaths.length ? "nobody else got hurt" : "nobody got hurt"}</small></div>
       <div class="glass red"><span>Took the most</span><b>${R.tkTop ? fmt(R.tkTop.d) : "-"}</b><small>${R.tkTop ? esc(R.tkTop.name) : "no damage taken"}</small></div>
     </div>
     ${d.mine ? `<div class="owner glass"><span class="note">Your log:</span>
@@ -365,7 +369,7 @@ function drawGraph(svg, R, focus) {
   for (const s of R.sc) o += `<line x1="${X(s[0])}" x2="${X(s[0])}" y1="${py1}" y2="${py2}" stroke="rgba(243,199,74,.5)" stroke-dasharray="3 4"/><path d="M${X(s[0]) - 5} ${py1 - 8}h10l-5 7z" fill="#f3c74a"/>`;
   for (const d of R.deaths) o += `<line x1="${X(d[0])}" x2="${X(d[0])}" y1="${py1}" y2="${py2}" stroke="rgba(255,90,90,.4)" stroke-width="1.5"/><circle cx="${X(d[0])}" cy="${py2}" r="5.5" fill="#ff5a5a"/>`;
   const path = w => { let p = ""; for (let b = 1; b <= R.n; b++) p += (b === 1 ? "M" : "L") + X(b - .5).toFixed(1) + " " + Y(w.line[b]).toFixed(1); return p; };
-  for (let i = R.who.length - 1; i >= 0; i--) { const w = R.who[i]; if (w.name !== focus) o += `<path d="${path(w)}" fill="none" stroke="${w.col}" stroke-width="1.6" stroke-opacity="${focus ? .22 : .85}" stroke-linejoin="round"/>`; }
+  for (let i = R.who.length - 1; i >= 0; i--) { const w = R.who[i]; if (w.total > 0 && w.name !== focus) o += `<path d="${path(w)}" fill="none" stroke="${w.col}" stroke-width="1.6" stroke-opacity="${focus ? .22 : .85}" stroke-linejoin="round"/>`; }
   const fw = R.who.find(w => w.name === focus);
   if (fw) {
     o += `<defs><linearGradient id="fg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${fw.col}" stop-opacity=".28"/><stop offset="1" stop-color="${fw.col}" stop-opacity="0"/></linearGradient></defs>`;
