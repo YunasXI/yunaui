@@ -41,7 +41,7 @@ export class FightLogs {
       CREATE INDEX IF NOT EXISTS logs_created ON logs(created);
       CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER, t INTEGER);
     `);
-    for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT"]) {          // (added later: the uploader's own best weapon skill)
+    for (const c of ["my_ws INTEGER DEFAULT 0", "my_ws_name TEXT", "my_val REAL", "my_role TEXT", "my_heal REAL DEFAULT 0", "killed INTEGER DEFAULT 0", "kill_ls INTEGER"]) {          // (added later: the uploader's own best weapon skill)
       try { this.sql.exec("ALTER TABLE logs ADD COLUMN " + c); } catch (e) {}
     }
   }
@@ -146,7 +146,7 @@ export class FightLogs {
         if (raw.length > MAX_LOG) return err("That fight is too big to upload.", 413);
         const f = JSON.parse(raw);
         const arr = v => Array.isArray(v) ? v : [];                   // (YunaUI writes an empty list as {})
-        f.ev = arr(f.ev); f.members = arr(f.members); f.deaths = arr(f.deaths); f.linkshells = arr(f.linkshells);
+        f.ev = arr(f.ev); f.members = arr(f.members); f.deaths = arr(f.deaths); f.linkshells = arr(f.linkshells); f.heal = arr(f.heal);
         if (!f.hp || typeof f.hp !== "object" || Array.isArray(f.hp)) f.hp = {};
         const s = this.summary(f, ch);
         if (!s) return err("That fight has no damage in it.");
@@ -158,11 +158,15 @@ export class FightLogs {
           const l = this.one("SELECT id FROM ls WHERE name = ? AND server = ?", clean(f.linkshells[0]), ch.server);
           lsId = l ? l.id : null;
         }
+        // (the kill counts for the uploader's first linkshell: its kill-speed score)
+        const kl = f.linkshells && f.linkshells[0] && this.one("SELECT id FROM ls WHERE name = ? AND server = ?", clean(f.linkshells[0]), ch.server);
         const id = rnd(8, "abcdefghijkmnpqrstuvwxyz23456789");
-        this.sql.exec(`INSERT INTO logs (id, char_id, server, mob, dur, total, dps, my_dps, my_job, members, best_ws, best_ws_name, deaths, created, fought, vis, ls_id, data, my_ws, my_ws_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        this.sql.exec(`INSERT INTO logs (id, char_id, server, mob, dur, total, dps, my_dps, my_job, members, best_ws, best_ws_name, deaths, created, fought, vis, ls_id, data, my_ws, my_ws_name,
+            my_val, my_role, my_heal, killed, kill_ls)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id, ch.id, ch.server, s.mob, s.dur, s.total, s.dps, s.my_dps, s.my_job, s.members, s.best_ws, s.best_ws_name, s.deaths,
-          Date.now(), (f.fought | 0) * 1000 || Date.now(), vis, lsId, raw, s.my_ws, s.my_ws_name);
+          Date.now(), (f.fought | 0) * 1000 || Date.now(), vis, lsId, raw, s.my_ws, s.my_ws_name,
+          s.my_val, s.my_role, s.my_heal, f.killed ? 1 : 0, kl ? kl.id : null);
         return json({ ok: true, id, url: "/logs/?log=" + id });
       }
 
@@ -184,7 +188,7 @@ export class FightLogs {
         if (q.get("mob")) { where.push("l.mob LIKE ?"); args.push("%" + clean(q.get("mob")).replace(/[%_]/g, "") + "%"); }
         if (q.get("before")) { where.push("l.created < ?"); args.push(q.get("before") | 0); }
         const rows = this.all(`SELECT l.id, l.mob, l.dur, l.total, l.dps, l.my_dps, l.my_job, l.members, l.best_ws, l.best_ws_name, l.deaths, l.created,
-            l.fought, l.vis, l.server, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
+            l.fought, l.vis, l.server, l.my_role, c.name AS who FROM logs l JOIN chars c ON c.id = l.char_id WHERE ${where.join(" AND ")} ORDER BY l.created DESC LIMIT 40`, ...args);
         if (rows.length) {                                            // (each card shows its fight's score)
           const sc = this.scored(0), ids = rows.map(r => r.id);
           const got = new Map(this.all(`SELECT id, score FROM (${sc.sql}) WHERE id IN (${ids.map(() => "?").join(",")})`, ...sc.args, ...ids).map(x => [x.id, x.score]));
@@ -246,12 +250,34 @@ export class FightLogs {
             rows.forEach(r => { r.my_job = JOBS[r.jobn] || ""; delete r.jobn; });
             return json({ rows });
           }
-          const rows = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS score, COUNT(*) AS n,
+          const pl = this.all(`SELECT ls.id, ls.name, ls.server, CAST(ROUND(AVG(s.score)) AS INTEGER) AS players, COUNT(*) AS n,
               (SELECT c.name FROM (${cs.sql}) s2 JOIN chars c ON c.id = s2.char_id JOIN ls_members m2 ON m2.char_id = s2.char_id
                WHERE m2.ls_id = ls.id ORDER BY s2.score DESC LIMIT 1) AS top
             FROM ls JOIN ls_members m ON m.ls_id = ls.id JOIN (${cs.sql}) s ON s.char_id = m.char_id
-            GROUP BY ls.id ORDER BY score DESC, n DESC LIMIT 50`, ...cs.args, ...cs.args);
+            GROUP BY ls.id`, ...cs.args, ...cs.args);
+          // (kill speed: for each boss, the share of other linkshells whose fastest kill is slower; 2 others at least.
+          //  A linkshell's score: the average of its players' scores and its kill speed - either alone if it has one)
+          const sp = this.speed(since);
+          const by = new Map();
+          for (const r of pl) by.set(r.id, { ...r, speed: null, bosses: 0 });
+          for (const [lsId, v] of sp) {
+            let r = by.get(lsId);
+            if (!r) { const l = this.one("SELECT id, name, server FROM ls WHERE id = ?", lsId); if (!l) continue; r = { ...l, players: null, n: 0, top: null }; by.set(lsId, r); }
+            r.speed = v.score; r.bosses = v.n;
+          }
+          const rows = [...by.values()].map(r => ({ ...r, score: Math.round(r.players != null && r.speed != null ? (r.players + r.speed) / 2 : (r.players ?? r.speed)) }))
+            .filter(r => !isNaN(r.score)).sort((a, b) => b.score - a.score || b.n - a.n).slice(0, 50);
           return json({ rows });
+        }
+        if (kind === "kills") {                                     // (each linkshell's fastest kill of each boss)
+          const w2 = ["l.killed = 1", "l.vis = 'public'", "l.kill_ls IS NOT NULL"], a2 = [];
+          if (q.get("mob")) { w2.push("l.mob = ?"); a2.push(clean(q.get("mob"))); }
+          if (since) { w2.push("l.created >= ?"); a2.push(Date.now() - since * DAY); }
+          const rows = this.all(`SELECT * FROM (SELECT l.id, l.mob, l.dur, l.created, ls.id AS ls_id, ls.name, ls.server, c.name AS who,
+              ROW_NUMBER() OVER (PARTITION BY l.kill_ls, l.mob ORDER BY l.dur, l.created) AS rn
+              FROM logs l JOIN ls ON ls.id = l.kill_ls JOIN chars c ON c.id = l.char_id WHERE ${w2.join(" AND ")}) WHERE rn = 1 ORDER BY mob, dur LIMIT 100`, ...a2);
+          const mobs = this.all("SELECT mob, COUNT(*) AS n FROM logs WHERE killed = 1 AND vis = 'public' AND kill_ls IS NOT NULL GROUP BY mob ORDER BY n DESC LIMIT 60");
+          return json({ rows, mobs });
         }
         const col = kind === "ws" ? "l.my_ws" : kind === "party" ? "l.dps" : "l.my_dps";
         if (kind === "ws") where.push("l.my_ws > 0");
@@ -293,11 +319,30 @@ export class FightLogs {
     if (since) { w.push("created >= ?"); a.push(Date.now() - since * DAY); }
     const base = w.join(" AND "), ba = [...a];
     if (job > 0) { w.push("my_job = ?"); a.push(job); }
-    return { sql: `SELECT l.id, l.char_id, l.my_job, l.my_dps, l.mob, l.created, l.dur,
-        (SELECT CASE WHEN COUNT(*) >= 3 THEN CAST(ROUND(100.0 * SUM(b.b < l.my_dps) / COUNT(*)) AS INTEGER) END
-           FROM (SELECT char_id, my_job, MAX(my_dps) AS b FROM logs WHERE ${base} GROUP BY char_id, my_job) b
-           WHERE b.my_job = l.my_job AND b.char_id != l.char_id) AS score
+    // (the value: my_val, by role - boss damage a second, or healing a second for healers; older logs: their DPS.
+    //  Compared with the same job in the same role: a WHM healer with WHM healers, a PLD with PLDs.)
+    return { sql: `SELECT l.id, l.char_id, l.my_job, COALESCE(l.my_role, 'dps') AS my_role, COALESCE(l.my_val, l.my_dps) AS my_val, l.my_dps, l.mob, l.created, l.dur,
+        (SELECT CASE WHEN COUNT(*) >= 3 THEN CAST(ROUND(100.0 * SUM(b.b < COALESCE(l.my_val, l.my_dps)) / COUNT(*)) AS INTEGER) END
+           FROM (SELECT char_id, my_job, COALESCE(my_role, 'dps') AS my_role, MAX(COALESCE(my_val, my_dps)) AS b FROM logs WHERE ${base} GROUP BY char_id, my_job, COALESCE(my_role, 'dps')) b
+           WHERE b.my_job = l.my_job AND b.my_role = COALESCE(l.my_role, 'dps') AND b.char_id != l.char_id) AS score
         FROM logs l WHERE ${w.map(x => "l." + x).join(" AND ")}`, args: [...ba, ...a] };
+  }
+  speed(since) {                                                    // (linkshell id -> { score, n bosses }: kill speed)
+    const w = ["killed = 1", "vis = 'public'", "kill_ls IS NOT NULL", "dur >= 10"], a = [];
+    if (since) { w.push("created >= ?"); a.push(Date.now() - since * DAY); }
+    const best = this.all(`SELECT kill_ls, mob, MIN(dur) AS t FROM logs WHERE ${w.join(" AND ")} GROUP BY kill_ls, mob`, ...a);
+    const per = {};
+    for (const b of best) (per[b.mob] = per[b.mob] || []).push(b);
+    const acc = new Map();
+    for (const list of Object.values(per)) {
+      if (list.length < 3) continue;                                 // (the linkshell and 2 others at least)
+      for (const b of list) {
+        const others = list.filter(o => o.kill_ls !== b.kill_ls);
+        const sc = 100 * others.filter(o => o.t > b.t).length / others.length;
+        const v = acc.get(b.kill_ls) || { sum: 0, n: 0 }; v.sum += sc; v.n++; acc.set(b.kill_ls, v);
+      }
+    }
+    return new Map([...acc].map(([k, v]) => [k, { score: Math.round(v.sum / v.n), n: v.n }]));
   }
   charScores(since, job) {                                          // (job: that job's fights only)
     const s = this.scored(since, job);
@@ -334,9 +379,18 @@ export class FightLogs {
     }
     if (total <= 0) return null;
     const meM = (f.members || []).find(x => x.me) || {};
+    // (the uploader's score value, by role: damage on the BOSS for damage dealers and tanks (tanks are only ever compared
+    //  with tanks), healing for healers. A healer is whoever healed more than they hit, so a healing RDM and a melee RDM
+    //  are compared separately; PLD and RUN are always tanks, WHM always a healer.)
+    let bossMine = 0, heal = 0;
+    for (const e of f.ev) if (Array.isArray(e) && !e[6] && e[4] !== "miss" && e[1] === ch.name && (f.boss_known ? e[7] : true)) bossMine += +e[3] || 0;
+    for (const h of (f.heal || [])) if (Array.isArray(h) && h[1] === ch.name) heal += +h[2] || 0;
+    const job = meM.job | 0;
+    const role = [7, 22].includes(job) ? "tank" : (job === 3 || heal > (by[ch.name] || 0)) ? "healer" : "dps";   // (WHM: always a healer)
     return { mob: clean(f.mob || "Fight", 40), dur, total: Math.round(total), dps: total / dur, my_dps: (by[ch.name] || 0) / dur,
              my_job: meM.job | 0, members: Object.keys(by).length, best_ws: best ? Math.round(best[0]) : 0,
-             best_ws_name: best ? clean(best[1], 40) : null, my_ws: mine ? Math.round(mine[0]) : 0, my_ws_name: mine ? clean(mine[1], 40) : null, deaths: Array.isArray(f.deaths) ? f.deaths.length : 0 };
+             best_ws_name: best ? clean(best[1], 40) : null, my_ws: mine ? Math.round(mine[0]) : 0, my_ws_name: mine ? clean(mine[1], 40) : null, deaths: Array.isArray(f.deaths) ? f.deaths.length : 0,
+             my_role: role, my_heal: heal / dur, my_val: (role === "healer" ? heal : bossMine) / dur };
   }
 
   privacy(f, log) {                                                  // (other players' names hidden unless they allowed it)
@@ -357,6 +411,7 @@ export class FightLogs {
       members: members.map(x => ({ name: nm(String(x.name || "")), job: JOBS[x.job] || "", trust: !!x.trust, me: String(x.name) === log.who })),
       ev: (f.ev || []).map(e => [e[0], nm(String(e[1])), e[2], e[3], e[4], e[5], e[6]]),
       deaths: (f.deaths || []).map(d => [d[0], nm(String(d[1]))]),
+      heal: (Array.isArray(f.heal) ? f.heal : []).map(h => [h[0], nm(String(h[1])), h[2], h[3]]), killed: !!f.killed,
       hp: Object.fromEntries(Object.entries(f.hp || {}).map(([k, v]) => [nm(k), v])),
     };
   }

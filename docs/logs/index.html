@@ -73,8 +73,8 @@ header.top{padding:54px 0 26px}
 .graph{padding:12px 12px 6px;position:relative}
 .graph svg{display:block;width:100%;height:auto;user-select:none}
 .tip{position:fixed;pointer-events:none;z-index:50;background:rgba(20,18,28,.96);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:13px;white-space:pre;display:none;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-.hl{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:14px 0 20px}
-@media(max-width:900px){.hl{grid-template-columns:repeat(2,1fr)}}
+.hl{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:14px 0 20px}
+@media(max-width:1100px){.hl{grid-template-columns:repeat(3,1fr)}}@media(max-width:640px){.hl{grid-template-columns:repeat(2,1fr)}}
 .hl .glass{padding:12px 15px;border-top:1px solid rgba(224,64,154,.45)}
 .hl .glass.red{border-top-color:rgba(255,90,90,.5)} .hl .glass.gold{border-top-color:rgba(243,199,74,.55)}
 .hl span{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
@@ -286,6 +286,10 @@ function crunch(f) {
   for (const m of (f.members || [])) if (!who[m.name]) {            // (healers and the like: in the list with no damage)
     const w = who[m.name] = { name: m.name, job: m.job || "", total: 0, sec: new Float64Array(n + 1), ws: [] }; order.push(w);
   }
+  for (const h of (f.heal || [])) {                                  // (cures: the healers' part)
+    const w = who[h[1]] || (who[h[1]] = { name: h[1], job: "", total: 0, sec: new Float64Array(n + 1), ws: [] }, order.push(who[h[1]]), who[h[1]]);
+    w.heal = (w.heal || 0) + (+h[2] || 0);
+  }
   order.sort((a, b) => b.total - a.total);
   let top = 1, sum = 0;
   order.forEach((w, i) => {
@@ -298,7 +302,8 @@ function crunch(f) {
   const fell = new Set((f.deaths || []).map(d => d[1]));             // (a close call is someone who lived through it)
   for (const [name, h] of Object.entries(f.hp || {})) if (!fell.has(name)) for (const p of h) if (p[1] > 0 && (!low || p[1] < low.hp)) low = { name, hp: p[1], t: p[0] };
   let tkTop = null; for (const [name, d] of Object.entries(taken)) if (!tkTop || d > tkTop.d) tkTop = { name, d };
-  return { dur, n, who: order, top, sum, sc, bestHit, bestWs, low, tkTop, deaths: f.deaths || [], hp: f.hp || {} };
+  let hlTop = null; for (const w of order) if (w.heal && (!hlTop || w.heal > hlTop.heal)) hlTop = w;
+  return { dur, n, who: order, top, sum, sc, bestHit, bestWs, low, tkTop, hlTop, deaths: f.deaths || [], hp: f.hp || {} };
 }
 const niceStep = (span, want) => { const raw = span / Math.max(1, want), m = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-9))); for (const k of [1, 2, 5, 10]) if (raw <= k * m) return k * m; return 10 * m; };
 const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : Math.round(n);
@@ -335,6 +340,7 @@ async function logView(id) {
       <div class="glass"><span>Best weapon skill</span><b>${R.bestWs ? fmt(R.bestWs.d) : "-"}</b><small>${R.bestWs ? esc(R.bestWs.name + "  " + R.bestWs.what) : "none used"}</small></div>
       <div class="glass gold"><span>Skillchains</span><b>${R.sc.length}</b><small>${nbest ? "best: " + esc(nbest[1]) + "  " + fmt(nbest[2]) : "none this fight"}</small></div>
       <div class="glass red"><span>Close call</span><b>${R.low ? R.low.hp + "% HP" : "-"}</b><small>${R.low ? esc(R.low.name) + "  at " + clock(R.low.t) : R.deaths.length ? "nobody else got hurt" : "nobody got hurt"}</small></div>
+      <div class="glass"><span>Healed the most</span><b>${R.hlTop ? fmt(R.hlTop.heal) : "-"}</b><small>${R.hlTop ? esc(R.hlTop.name) + "  " + fmt(R.hlTop.heal / R.dur) + " a second" : "no cures recorded"}</small></div>
       <div class="glass red"><span>Took the most</span><b>${R.tkTop ? fmt(R.tkTop.d) : "-"}</b><small>${R.tkTop ? esc(R.tkTop.name) : "no damage taken"}</small></div>
     </div>
     ${d.mine ? `<div class="owner glass"><span class="note">Your log:</span>
@@ -348,7 +354,7 @@ async function logView(id) {
     const best = R.who[0] ? R.who[0].total : 1;
     mems.innerHTML = R.who.map(w => `<div class="mem ${sel === w.name ? "on" : ""}" data-n="${esc(w.name)}">
       <div class="l1"><span class="dot" style="background:${w.col}"></span>${esc(w.name)} <span class="job">${esc(w.job)}</span><span class="dmg">${fmt(w.total)}</span></div>
-      <div class="l2">${fmt(w.dps)} DPS · ${Math.round(w.total * 100 / Math.max(1, R.sum))}%</div>
+      <div class="l2">${fmt(w.dps)} DPS · ${Math.round(w.total * 100 / Math.max(1, R.sum))}%${w.heal ? ` · <span style="color:#7fe0a8">${fmt(w.heal)} healed</span>` : ""}</div>
       <div class="meter"><i style="width:${w.total * 100 / best}%;background:${w.col}"></i></div></div>`).join("") || `<div class="note" style="padding:6px">Nobody dealt damage.</div>`;
     mems.querySelectorAll(".mem").forEach(el => {
       el.onclick = () => { sel = sel === el.dataset.n ? null : el.dataset.n; drawMems(); graph(); };
@@ -455,11 +461,12 @@ function route() {
 }
 // ---------- leaderboards
 const BOARDS = [
-  ["score", "Score", "A fight's score is the share of other players on that job whose best fight it beats (100 = better than all of them; it shows once 3 others have fights on that job). A character's score is the average of their best 10 scored fights, 3 at least."],
+  ["score", "Score", "A fight's score is the share of other players on that job and role whose best fight it beats: damage dealers and tanks by their damage on the boss (tanks only against tanks), healers by their healing (100 = better than all of them; it shows once 3 others have fights on that job). A character's score is the average of their best 10 scored fights, 3 at least."],
   ["dps", "Top DPS", "Each character's best DPS in one fight (their own numbers only)."],
   ["ws", "Weapon skills", "The biggest weapon skill each character landed."],
   ["party", "Party DPS", "The whole party's damage per second, best fight of each uploader. Pick a monster to compare like with like."],
-  ["ls", "Linkshells", "Linkshells by their members' average score: healers and tanks count as much as damage dealers."],
+  ["ls", "Linkshells", "A linkshell's score is half its members' average score and half its kill speed: for each boss, the share of other linkshells it kills faster (it shows once 3 linkshells have killed that boss)."],
+  ["kills", "Fastest kills", "Each linkshell's fastest kill of each boss: the uploader's first linkshell, fights that ended with the boss dead."],
 ];
 async function boardView(kind) {
   const B = BOARDS.find(b => b[0] === kind) || BOARDS[0]; kind = B[0];
@@ -469,8 +476,8 @@ async function boardView(kind) {
     <div class="bar">
       <div class="tabs">${BOARDS.map(b => `<button data-k="${b[0]}" aria-selected="${b[0] === kind}">${b[1]}</button>`).join("")}</div>
       <span class="grow"></span>
-      ${kind === "ls" ? "" : `<select id="bjob"><option value="">All jobs</option>${JOBS.map(j => `<option>${j}</option>`).join("")}</select>`}
-      ${kind === "party" ? `<select id="bmob"><option value="">Any monster</option></select>` : ""}
+      ${kind === "ls" || kind === "kills" ? "" : `<select id="bjob"><option value="">All jobs</option>${JOBS.map(j => `<option>${j}</option>`).join("")}</select>`}
+      ${kind === "party" || kind === "kills" ? `<select id="bmob"><option value="">Any monster</option></select>` : ""}
       <select id="bsince"><option value="">All time</option><option value="month">This month</option><option value="week">This week</option></select>
     </div>
     <div class="glass tablewrap"><table class="lb" id="lb"><tbody><tr><td class="empty">Loading...</td></tr></tbody></table></div>`;
@@ -488,17 +495,19 @@ async function boardView(kind) {
       dps: `<th class="rk">#</th><th>Character</th><th>Job</th><th>Fight</th><th class="r">DPS</th>`,
       ws: `<th class="rk">#</th><th>Character</th><th>Weapon skill</th><th>Fight</th><th class="r">Damage</th>`,
       party: `<th class="rk">#</th><th>Uploaded by</th><th>Monster</th><th class="r">Time</th><th class="r">Party DPS</th>`,
-      ls: `<th class="rk">#</th><th>Linkshell</th><th>Best member</th><th class="r">Members scored</th><th class="r">Score</th>`,
+      ls: `<th class="rk">#</th><th>Linkshell</th><th>Best member</th><th class="r">Players</th><th class="r">Kill speed</th><th class="r">Score</th>`,
+      kills: `<th class="rk">#</th><th>Boss</th><th>Linkshell</th><th>Uploaded by</th><th class="r">Time</th>`,
     }[kind];
     const row = (r, i) => ({
       score: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(jobF || r.my_job)}</td><td class="r">${r.n}</td><td class="r">${scb(r.score)}</td>`,
       dps: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(r.my_job)}</td><td><a href="?log=${r.id}">${esc(r.mob)}</a> <span class="note">${clock(r.dur)}</span></td><td class="r big">${fmt(r.v)}</td>`,
       ws: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td>${esc(r.my_ws_name || "")} <span class="note">${esc(r.my_job)}</span></td><td><a href="?log=${r.id}">${esc(r.mob)}</a></td><td class="r big">${fmt(r.v)}</td>`,
       party: `<td class="rk">${i + 1}</td><td class="big">${charA(r.who, r.server)}</td><td><a href="?log=${r.id}">${esc(r.mob)}</a></td><td class="r">${clock(r.dur)}</td><td class="r big">${fmt(r.v)}</td>`,
-      ls: `<td class="rk">${i + 1}</td><td class="big"><a href="?ls=${r.id}">${esc(r.name)}</a></td><td>${r.top ? charA(r.top, r.server) : ""}</td><td class="r">${r.n}</td><td class="r">${scb(r.score)}</td>`,
+      ls: `<td class="rk">${i + 1}</td><td class="big"><a href="?ls=${r.id}">${esc(r.name)}</a></td><td>${r.top ? charA(r.top, r.server) : ""}</td><td class="r" title="${r.n} members scored">${scb(r.players)}</td><td class="r" title="${r.bosses} bosses">${scb(r.speed)}</td><td class="r">${scb(r.score)}</td>`,
+      kills: `<td class="rk">${i + 1}</td><td class="big"><a href="?log=${r.id}">${esc(r.mob)}</a></td><td><a href="?ls=${r.ls_id}">${esc(r.name)}</a></td><td>${charA(r.who, r.server)}</td><td class="r big">${clock(r.dur)}</td>`,
     }[kind]);
     $("#lb").innerHTML = `<thead><tr>${head}</tr></thead><tbody>${d.rows.length ? d.rows.map((r, i) => `<tr>${row(r, i)}</tr>`).join("") :
-      `<tr><td colspan="5" class="empty">${esc(d.error || ({ score: "No scores yet. A fight gets a score once 3 other players on the same job have uploaded public fights, and a character needs 3 scored fights.", ls: "No linkshells yet. A linkshell shows once its members have scores (see Score)." }[kind] || "Nobody here yet: upload a public fight from the game to be the first."))}</td></tr>`}</tbody>`;
+      `<tr><td colspan="6" class="empty">${esc(d.error || ({ kills: "No kills yet. Upload a fight that ended with the boss dead, with a linkshell equipped.", score: "No scores yet. A fight gets a score once 3 other players on the same job have uploaded public fights, and a character needs 3 scored fights.", ls: "No linkshells yet. A linkshell shows once its members have scores (see Score), or 3 linkshells have killed the same boss." }[kind] || "Nobody here yet: upload a public fight from the game to be the first."))}</td></tr>`}</tbody>`;
   }
   fill();
 }
