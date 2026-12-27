@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.82';
+addon.version = '1.1.83';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -3187,9 +3187,19 @@ FIGHT.anc = {};
 function FIGHT.off(p)
     local k = (cfg.target_fx == 'link') and ('hl_' .. p) or p;      -- (Hex link keeps its own offsets)
     if k == 'hl_co' then return -106, 1; end                         -- (Hex link's enemy cast: always under the bar's right end - not moved in Edit Mode)
+    if p == 'mi' then                                                -- (the monster info: after the name until it's dragged - then its own place by the bar,
+        if C.mi_own() then return tonumber(cfg.mi_dx), tonumber(cfg.mi_dy); end   --  the name moving without it, Averey)
+        local f_ = C.MIF;
+        if f_ then return f_[1], f_[2]; end
+        return 0, 0;
+    end
     return tonumber(cfg[k .. '_dx']) or 0, tonumber(cfg[k .. '_dy']) or 0;
 end
-FIGHT.PIECES = { { 'tn', 'Target name' }, { 'mb', 'Magic Burst' }, { 'fo', 'Skillchain fan' }, { 'co', 'Enemy cast' } };
+FIGHT.PIECES = { { 'tn', 'Target name' }, { 'mb', 'Magic Burst' }, { 'fo', 'Skillchain fan' }, { 'co', 'Enemy cast' }, { 'mi', 'Monster info' } };
+function C.mi_own()                                                  -- (the monster info has a place of its own: dragged away from the name in Edit Mode)
+    if cfg.target_fx == 'link' then return false; end
+    return (tonumber(cfg.mi_dx) or 0) ~= 0 or (tonumber(cfg.mi_dy) or 0) ~= 0;
+end
 function FIGHT.edit_pieces()
     if not EDIT.on then return; end
     local link = cfg.target_fx == 'link';                            -- (Hex link: only the enemy cast - the name and Magic Burst sit on the
@@ -4616,7 +4626,7 @@ local function draw_target(dt)
             dw0_ = (tonumber((imgui.CalcTextSize('00.0'))) or 24) + 12 * sc;
             imgui.SetWindowFontScale(fs0_);
             local iw0_ = 0;
-            if (tk == 'mob' and not fake) or (fake and EDIT.on and cfg.target_fx ~= 'link') then
+            if ((tk == 'mob' and not fake) or (fake and EDIT.on and cfg.target_fx ~= 'link')) and not C.mi_own() then   -- (its own place: no room kept after the name)
                 local okm_, v_ = pcall(C.mob_info, dl, 0, 0, nh, idx, ent:GetName(idx), 1, sc, 'measure');
                 if okm_ and tonumber(v_) then iw0_ = v_ + 9 * sc; end
             end
@@ -4665,9 +4675,18 @@ local function draw_target(dt)
             end
             if (tk == 'mob' and not fake) or (fake and EDIT.on and cfg.target_fx ~= 'link') then                         -- (TARGET > Monster info: after the name - Hex link over it, centred)
                 local okw_, iw_ = pcall(C.mob_info, dl, ix_, y + tdy, nh, idx, ent:GetName(idx), nla, sc, 'measure');
+                if not link then                                      -- (Edit Mode: its box - by the bar's start; following the name, where the name puts it)
+                    C.MIF = { math.floor(ix_ - x + 0.5), tdy };
+                    FIGHT.anc.mi = (okw_ and (iw_ or 0) > 0) and { x, y, iw_ + 8 * sc, nh } or nil;
+                end
+                if not link and C.mi_own() and okw_ and (iw_ or 0) > 0 then   -- (its own place: by the bar, wherever the name is)
+                    pcall(C.mob_info, dl, x + (tonumber(cfg.mi_dx) or 0), y + (tonumber(cfg.mi_dy) or 0), nh, idx, ent:GetName(idx), nla, sc);
+                    okw_ = false;
+                end
                 local pw_ = (tonumber((imgui.CalcTextSize('100%'))) or 40) / nk + 14 * sc;
                 local hit_ = math.abs(tdy) < nh and ix_ < x + w and ix_ + (iw_ or 0) > x + w - pw_;   -- (it would cover the HP %)
-                if not link and okw_ and (iw_ or 0) > 0 and hit_ then  -- (Vex: then on its own line over the name)
+                if not okw_ then                                     -- (drawn at its own place, above)
+                elseif not link and (iw_ or 0) > 0 and hit_ then     -- (Vex: then on its own line over the name)
                     local up_ = y + tdy - nh * 0.95;
                     if up_ - nh * 0.35 < 0 then                       -- (the bar at the screen's top: no room over it - past the bar's right end instead)
                         pcall(C.mob_info, dl, x + w + 8 * sc, y + tdy, nh, idx, ent:GetName(idx), nla, sc);
@@ -5904,7 +5923,9 @@ end
 -- The party / alliance windows always stay on the screen: placed by their real size (not a guess), and pushed back
 -- inside if they ever stick out (a let-go drag, a member joining, a smaller screen)
 function ALLY.screen()
-    local w, h = C.screen();                                         -- (the full screen: ImGui's own size could be too small - the party kept off the right edge)
+    local w, h = C.screen();
+    local lw, lh = C.res_now();                                      -- (the game's own size now, when it's smaller: a resolution switch is taken after 3 s -
+    if lw >= 320 and lh >= 240 then w, h = math.min(w, lw), math.min(h, lh); end   --  till then the lists were kept on the old, bigger screen, Whitewing)                                         -- (the full screen: ImGui's own size could be too small - the party kept off the right edge)
     if not w or w < 100 or not h or h < 100 then return nil; end
     return w, h;
 end
@@ -6207,6 +6228,12 @@ end
 -- (the look of your own HP bar: same colours, same Blue Inferno / Beam effect); Filled: the HP fills the card.
 function ALLY.sbh(sc) return math.max(1, math.floor(3 * sc * math.max(0.5, math.min(3, tonumber(cfg.party_hp_th) or 1)) + 0.5)); end   -- (PARTY > HP bar thickness)
 function ALLY.hexrows() return YUI_HEX and true or false; end    -- (Hex link: always the Hex plates - the cards are Normal mode's)
+function C.jobtag(m, i)                                                  -- (a card's job tag: PARTY > Support job adds it - "DRK/SAM", to check the
+    if m.tagtext then return m.tagtext; end                          --  party's combos at a glance, Whitewing)
+    local j = JOBS[m.job or 0] or '?';
+    if cfg.party_sub and i ~= 95 and JOBS[m.sub or 0] and (tonumber(m.sublvl) or 0) > 0 then j = j .. '/' .. JOBS[m.sub]; end
+    return j;
+end
 function ALLY.ch(lh, sc, party)
     local m = ALLY.ALLB and math.max(0.7, math.min(1.6, tonumber(cfg.card_h) or 1)) or 1;   -- (PARTY > Card height: while the cards are turned only)
     if ALLY.hexrows() then
@@ -6305,7 +6332,7 @@ function ALLY.tag(dl, m, i, x, ny, ch, sc, v, live, mir, cap)       -- (mir: x i
     end
     local tc = ALLY.tagcol(m.job);
     local dim = m.inzone and 1 or 0.45;
-    local job = m.tagtext or JOBS[m.job or 0] or '?';
+    local job = C.jobtag(m, i);                                      -- (i 95: the target bar's tag - the main job only, its room is set)
     local fs0 = (FS or 1) * 0.80 * (ALLY.tagk or 1);                 -- (ALLY.tagk: smaller writing, for a tag in a small box)
     imgui.SetWindowFontScale(fs0 * 0.74);
     local jw, jh = imgui.CalcTextSize(job);
@@ -6313,7 +6340,7 @@ function ALLY.tag(dl, m, i, x, ny, ch, sc, v, live, mir, cap)       -- (mir: x i
     local th = math.floor(math.min(ch * 0.78, jh + 6 * sc) + 0.5);
     if ALLY.tagh then th = math.floor(ALLY.tagh + 0.5); end          -- (ALLY.tagh: a set height - a turned plate's tag as tall as the name's capitals)
     local s = th * 0.30;
-    local tw = math.floor(math.max(jw, imgui.CalcTextSize('WHM')) + 12 * sc + s);   -- (all the same width, so the names line up)
+    local tw = math.floor(math.max(jw, imgui.CalcTextSize((cfg.party_sub and i ~= 95) and 'WHM/WHM' or 'WHM')) + 12 * sc + s);   -- (all the same width, so the names line up)
     if mir then x = x - tw; end
     local key = m.name or ('m' .. i);
     local h = 0;
@@ -6390,7 +6417,7 @@ end
 function ALLY.tagw(ch, sc)                                           -- a job tag's width, height and slant (as ALLY.tag makes them)
     local fs0 = (FS or 1) * 0.80;
     imgui.SetWindowFontScale(fs0 * 0.74);
-    local jw, jh = imgui.CalcTextSize('WHM');
+    local jw, jh = imgui.CalcTextSize(cfg.party_sub and 'WHM/WHM' or 'WHM');   -- (PARTY > Support job: as wide as ALLY.tag makes it then)
     jw, jh = tonumber(jw) or 20, tonumber(jh) or 10;
     local th = math.floor(math.min(ch * 0.78, jh + 6 * sc) + 0.5);
     local s_ = th * 0.30;
@@ -6743,7 +6770,7 @@ function ALLY.vback(dl, m, i, x1, tip, ny, ch, sc, v, party, live, k, ta, tgt, l
     ALLY.byoff[i] = -ch * 0.22;                                      -- (the buffs a little up: on the card's middle)
     local dim = m.inzone and 1 or 0.5;
     imgui.SetWindowFontScale(fs0 * 0.56);
-    local jw = (tonumber((imgui.CalcTextSize('WHM'))) or 16) + 7 * sc;   -- (the job's box at the right end: small, just its letters' room)
+    local jw = (tonumber((imgui.CalcTextSize(cfg.party_sub and 'WHM/WHM' or 'WHM'))) or 16) + 7 * sc;   -- (the job's box at the right end: small, just its letters' room - PARTY > Support job: room for both)
     imgui.SetWindowFontScale(fs0);
     local tc = ALLY.tagcol(m.job);
     -- the TP tab's size
@@ -6817,10 +6844,15 @@ function ALLY.vback(dl, m, i, x1, tip, ny, ch, sc, v, party, live, k, ta, tgt, l
         end
         ALLY.poly(dl, jbox, U4(jf[1], jf[2], jf[3], 0.95 * v * dim));
         if ja > 0.01 then
-            local job = jt_ or m.tagtext or JOBS[m.job or 0] or '?';
+            local job = jt_ or C.jobtag(m);
             imgui.SetWindowFontScale(fs0 * 0.56);                    -- (small, across)
             local jtw, jth = imgui.CalcTextSize(job);
             jtw, jth = tonumber(jtw) or 16, tonumber(jth) or 8;
+            if jtw > jw * 1.05 and jtw > 0 then                      -- (PARTY > Support job: "DRK/SAM" made smaller to fit the box)
+                imgui.SetWindowFontScale(fs0 * 0.56 * (jw * 1.05) / jtw);
+                jtw, jth = imgui.CalcTextSize(job);
+                jtw, jth = tonumber(jtw) or 16, tonumber(jth) or 8;
+            end
             DL.T(dl, jx + (jw - jtw) / 2 - lean(ny) - 3 * sc, ny - jth / 2, U4(jk[1], jk[2], jk[3], v * ja), job);
             imgui.SetWindowFontScale(fs0);
         end
@@ -13735,6 +13767,27 @@ function C.cw_push(p, x, y, w, h)
     local t = W[p];
     t.sx, t.sy, t.sw, t.sh = x, y, w, h;                              -- (where it was pushed to: moved anywhere else - by you, a layout - your new place)
 end
+function C.chat_screen()                                             -- (the screen the chats are kept on: the size taken (C.screen), or the game's own size
+    local W, H = C.screen();                                         --  now when that's smaller - a resolution switch is taken after 3 seconds, and until
+    local lw, lh = C.res_now();                                      --  then the chats were kept on the old, bigger screen: gone, Crobat / Integrity)
+    if lw >= 320 and lh >= 240 then W, H = math.min(W, lw), math.min(H, lh); end
+    return W, H;
+end
+function C.chat_home()                                               -- (/yui chat home: every chat back at the screen's bottom left, the size it had - for a lost one)
+    local W, H = C.chat_screen();
+    cfg.chat_want = nil;
+    cfg.chat_link_v = false;
+    local cw_ = math.min(tonumber(cfg.chat_w) or 620, math.floor(W * 0.45));
+    local ch_ = math.min(tonumber(cfg.chat_h) or 260, math.floor(H * 0.4));
+    cfg.chat_w, cfg.chat_h = cw_, ch_;
+    cfg.chat_x, cfg.chat_y = 20, math.floor(H - ch_ - 60);
+    if cfg.chat_split and not cfg.chat_link then cfg.chat2_x, cfg.chat2_y = math.floor(20 + cw_ + 12), cfg.chat_y; end
+    if cfg.chat3 and not cfg.chat3_link then cfg.chat3_x, cfg.chat3_y = 20, math.max(0, cfg.chat_y - (tonumber(cfg.chat3_h) or 260) - 44); end
+    for i = 1, 3 do if cw[i] then cw[i].relink = true; end end
+    WATCH.move = 3;
+    pcall(save);
+    msg('The chats are back at the bottom left of the screen.');
+end
 function C.cw_back(p)                                                -- (each frame, before the chat is placed: its own place put back, to be pushed again if
     local W = cfg.chat_want;                                         --  it still doesn't fit)
     local t = type(W) == 'table' and W[p] or nil;
@@ -13896,7 +13949,7 @@ local function draw_chat(n)
     else
         if st.wasbig then st.wasbig, st.relink = nil, true; end      -- (back to its own size and place)
         do                                                           -- (kept whole on the screen: dragged past the bottom, its tabs were hidden)
-            local SW_, SH_ = C.screen();
+            local SW_, SH_ = C.chat_screen();
             local ox_, oy_ = tonumber(cfg[p .. 'x']) or 20, tonumber(cfg[p .. 'y']) or 700;
             local nx_ = math.max(0, math.min(SW_ - w, ox_));
             local ny_ = math.max(0, math.min(SH_ - h, oy_));
@@ -17864,7 +17917,7 @@ function LAYOUT.build(name)
     cfg.chat2_w, cfg.chat2_h = tonumber(cfg.chat_w) or 620, tonumber(cfg.chat_h) or 260;   -- (both chats the same size)
     o.chat2_w, o.chat2_h = cfg.chat2_w, cfg.chat2_h;
     local ch = tonumber(cfg.chat_h) or 260;
-    for _, p in ipairs({ 'tn', 'mb', 'fo', 'co' }) do o[p .. '_dx'], o[p .. '_dy'] = 0, 0; end   -- (name, Magic Burst, fan, cast: by the bar)
+    for _, p in ipairs({ 'tn', 'mb', 'fo', 'co', 'mi' }) do o[p .. '_dx'], o[p .. '_dy'] = 0, 0; end   -- (name, Magic Burst, fan, cast: by the bar; the monster info after the name)
     -- the bottom row, in every layout: the exp bar right at the bottom of the screen, gil on its right, the bag on its left
     local ew, eh = LAYOUT.size('exp');
     local gw_, gh = LAYOUT.size('gil');
@@ -19534,6 +19587,12 @@ local function draw_window()
             row_switch('##yui_tarrow', 'YunaUI target marker', 'tarrow', "On: YunaUI's own marker takes the place of the game's arrow over whatever you target - Vex mode the party cards' pink triangle, Hex link a white prism. Off: the game's own arrow.", nil, function() C.TAR_last = nil; end);
             row_switch('##yui_mobinfo', 'Monster info', 'mob_info', "On: after a monster's name, its level range (gold: a notorious monster) and how it aggros - red icons for what it notices (an eye: sight, waves: sound, a star: magic, a drop: low HP, wisps: scent), a green dot when it isn't aggressive, a chain when it links. From the mobdb addon's data: without mobdb nothing shows.");
             if cfg.mob_info ~= false then row_slider('##yui_mobisz', 'Monster info icon size', 'mob_icon_scale', 0.5, 3.0, 0.05, '%.2fx'); end
+            if cfg.mob_info ~= false and cfg.target_fx ~= 'link' then   -- (dragged away from the name in Edit Mode: a way back)
+                if C.mi_own() then
+                    hint('Monster info has its own place (moved in Edit Mode): the name moves without it.');
+                    if accent_button('PUT IT BACK AFTER THE NAME##yui_mihome', { ROW_W, 0 }) then cfg.mi_dx, cfg.mi_dy = 0, 0; save(); end
+                else hint('Edit Mode: drag the monster info to give it a place of its own, apart from the name.'); end
+            end
             if HX then
                 row_switch('##yui_hl_cc', 'Claim colour', 'hl_claim', 'On: the bar is coloured as the game colours names - orange not claimed, red claimed by you or your party, purple claimed by someone else.');
                 row_switch('##yui_hl_hn', "Hide the game's name over your target", 'hl_hidename', "On: the name the game draws over the monster or player you target is hidden - the Hex link bar over its head already shows it. Other names stay.");
@@ -19692,6 +19751,7 @@ local function draw_window()
             section('CARDS');
             hint('Your party and the alliances: job tag, name, HP and MP for each member.');
             if cfg.target_fx ~= 'link' then row_pick('##yui_phpc', 'Card HP colour', 'party_hp_col', { { 'white', 'White' }, { 'green', 'Green' }, { 'red', 'Red' } }); end   -- (Vex: the party cards' HP at full; the warning steps stay)
+            row_switch('##yui_psub', 'Support job', 'party_sub', 'On: each card\'s job tag shows the support job too (DRK/SAM), to check everyone\'s combo at a glance. Off: the main job only.');
             row_switch('##yui_clow', 'Low HP warning', 'card_low', 'Under 75% HP a warning: Vex mode the edge of the card turns yellow, under 50% orange; Hex link the HP bar itself turns orange, then red-orange. Under 25% the card beats red.');
             if cfg.card_low ~= false then row_switch('##yui_cshk', 'Shake under 25% HP', 'card_shake', 'On: a member under 25% HP has their card shake, as well as beat red. Off: it stays still.'); end
             do
@@ -24423,7 +24483,7 @@ function C.MD.start(then_guide)
     FIGHT.show = true;                                               -- (a pretend fight, cast and target of target on your target - or a pretend one)
     if not cfg.md_backup then                                        -- (your layout, kept - saved too, so a crash mid-demo can't lose it)
         local t = LAYOUT.capture();
-        for _, p_ in ipairs({ 'tn', 'mb', 'fo', 'co' }) do t.o[p_ .. '_dx'], t.o[p_ .. '_dy'] = tonumber(cfg[p_ .. '_dx']), tonumber(cfg[p_ .. '_dy']); end
+        for _, p_ in ipairs({ 'tn', 'mb', 'fo', 'co', 'mi' }) do t.o[p_ .. '_dx'], t.o[p_ .. '_dy'] = tonumber(cfg[p_ .. '_dx']), tonumber(cfg[p_ .. '_dy']); end
         t.fan_place, t.ecast_place = cfg.fan_place, cfg.ecast_place;
         t.fx0, t.hb0, t.base = cfg.target_fx, cfg.head_bars, M.base;   -- (your mode and sizes too: a reload mid-demo puts them back)
         cfg.md_backup = t;
@@ -25368,6 +25428,7 @@ ashita.events.register('command', 'yui_command', function(e)
         end
     elseif sub == 'fishdebug' then                                  -- [FISH] (/yui fishdebug: status and party_list hide, for the fishing gauge)
         pcall(C.fish_debug);
+    elseif sub == 'chat' and (args[3] or ''):lower() == 'home' then pcall(C.chat_home);   -- (/yui chat home: a lost chat back on the screen)
     elseif sub == 'thanks' then C.TY.force, C.TY.t0 = true, nil;                    -- (/yui thanks: the thank-you card again)
     elseif sub == 'link' then if YUI_DPS and YUI_DPS.web_link then YUI_DPS.web_link(args[3]); end   -- (/yui link CODE: log in on yunaui.com with this character)
     elseif sub == 'afk' then pcall(C.afk_toggle);                                         -- (/yui afk: the AFK screen on or off)
@@ -25485,7 +25546,7 @@ ashita.events.register('command', 'yui_command', function(e)
         if args[4] == 'hex' or args[4] == 'normal' then C.MD.link = args[4] == 'hex'; C.MD.apply(); end                      -- the mode chooser again (Normal or Hex link)
     elseif sub == 'lock' or sub == 'unlock' then cfg.locked = (sub == 'lock'); save(); msg(cfg.locked and 'Locked.' or 'Unlocked.');
     elseif sub == 'reset' then settings.reset(); msg('Reset to default (reload the addon to move everything back).');
-    else msg('/yui  - open YunaUI   |   /yui edit   |   /yui guide   |   /yui lock | unlock   |   /yui reset'); end
+    else msg('/yui  - open YunaUI   |   /yui edit   |   /yui guide   |   /yui lock | unlock   |   /yui chat home   |   /yui reset'); end
 end);
 
 -- The AFK screen's on/off for /afk and /yui afk (its hooks are in the key, pad and command handlers above:
