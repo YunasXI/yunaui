@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.83';
+addon.version = '1.1.84';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -5925,7 +5925,7 @@ end
 function ALLY.screen()
     local w, h = C.screen();
     local lw, lh = C.res_now();                                      -- (the game's own size now, when it's smaller: a resolution switch is taken after 3 s -
-    if lw >= 320 and lh >= 240 then w, h = math.min(w, lw), math.min(h, lh); end   --  till then the lists were kept on the old, bigger screen, Whitewing)                                         -- (the full screen: ImGui's own size could be too small - the party kept off the right edge)
+    if lw >= 320 and lh >= 240 and C.scr_auto() then w, h = math.min(w, lw), math.min(h, lh); end   --  till then the lists were kept on the old, bigger screen, Whitewing)                                         -- (the full screen: ImGui's own size could be too small - the party kept off the right edge)
     if not w or w < 100 or not h or h < 100 then return nil; end
     return w, h;
 end
@@ -13770,8 +13770,11 @@ end
 function C.chat_screen()                                             -- (the screen the chats are kept on: the size taken (C.screen), or the game's own size
     local W, H = C.screen();                                         --  now when that's smaller - a resolution switch is taken after 3 seconds, and until
     local lw, lh = C.res_now();                                      --  then the chats were kept on the old, bigger screen: gone, Crobat / Integrity)
-    if lw >= 320 and lh >= 240 then W, H = math.min(W, lw), math.min(H, lh); end
+    if lw >= 320 and lh >= 240 and C.scr_auto() then W, H = math.min(W, lw), math.min(H, lh); end
     return W, H;
+end
+function C.scr_auto()                                                -- (GENERAL > Screen size on Automatic: a size picked by the player is theirs - ImGui
+    return cfg.screen_mode ~= 'imgui' and cfg.screen_mode ~= 'big';  --  bigger than the game's window, the chat was held 5 % above the bottom - Ramtough)
 end
 function C.chat_home()                                               -- (/yui chat home: every chat back at the screen's bottom left, the size it had - for a lost one)
     local W, H = C.chat_screen();
@@ -13780,13 +13783,14 @@ function C.chat_home()                                               -- (/yui ch
     local cw_ = math.min(tonumber(cfg.chat_w) or 620, math.floor(W * 0.45));
     local ch_ = math.min(tonumber(cfg.chat_h) or 260, math.floor(H * 0.4));
     cfg.chat_w, cfg.chat_h = cw_, ch_;
-    cfg.chat_x, cfg.chat_y = 20, math.floor(H - ch_ - 60);
+    cfg.chat_x, cfg.chat_y = 20, math.floor(math.max(40, (H - ch_) / 2));   -- (the middle of the left side, not the bottom: a game window taller than the
+                                                                     --  monitor hides its bottom, and a chat put there stayed gone - Crobat)
     if cfg.chat_split and not cfg.chat_link then cfg.chat2_x, cfg.chat2_y = math.floor(20 + cw_ + 12), cfg.chat_y; end
     if cfg.chat3 and not cfg.chat3_link then cfg.chat3_x, cfg.chat3_y = 20, math.max(0, cfg.chat_y - (tonumber(cfg.chat3_h) or 260) - 44); end
     for i = 1, 3 do if cw[i] then cw[i].relink = true; end end
     WATCH.move = 3;
     pcall(save);
-    msg('The chats are back at the bottom left of the screen.');
+    msg('The chats are back on the left of the screen. Still gone? Type /yui screen and paste what it copies in Discord.');
 end
 function C.cw_back(p)                                                -- (each frame, before the chat is placed: its own place put back, to be pushed again if
     local W = cfg.chat_want;                                         --  it still doesn't fit)
@@ -25488,6 +25492,18 @@ ashita.events.register('command', 'yui_command', function(e)
                 tostring(mp_ and math.floor(mp_.x)), tostring(mp_ and math.floor(mp_.y))));
             msg(string.format('Chat: at %s,%s size %sx%s | combat log on %s joined %s | third chat %s joined %s | big %s | Follow the resolution %s', tostring(cfg.chat_x), tostring(cfg.chat_y),
                 tostring(cfg.chat_w), tostring(cfg.chat_h), tostring(cfg.chat_split), tostring(cfg.chat_link), tostring(cfg.chat3), tostring(cfg.chat3_link), tostring(C.bigchat), tostring(cfg.res_follow ~= false)));
+            pcall(function()                                         -- (the game's own chat windows: one still drawn is laid over YunaUI's chat where they
+                local gw_ = {};                                      --  meet (game on top) - the chat looked gone at the bottom left, fine higher up - Crobat)
+                for _, nm in ipairs(vana.gameui.windows() or {}) do
+                    if tostring(nm):find('^log') then
+                        local g_ = vana.gameui.window(nm);
+                        if g_ then gw_[#gw_ + 1] = string.format('%s at %d,%d size %dx%d hidden %s', tostring(nm), math.floor(g_.x or 0), math.floor(g_.y or 0), math.floor(g_.w or 0), math.floor(g_.h or 0), tostring(g_.hidden)); end
+                    end
+                end
+                local dr_ = C.CHATR and C.CHATR[1];
+                msg(string.format('Game chat: hide it %s, hidden by %s | %s | YunaUI chat drawn %s', tostring(cfg.hide_game_chat), tostring(vana.gameui.hidden('chat_log')),
+                    (#gw_ > 0) and table.concat(gw_, ' ; ') or 'no game chat window up', dr_ and string.format('at %d,%d %.1fs ago', math.floor(dr_[1]), math.floor(dr_[2]), os.clock() - dr_[5]) or 'never'));
+            end);
         end);
         if #out_ > 0 then pcall(C.dd_copy, out_); msg('Copied: paste it (Ctrl V) in Discord. Also saved as yunaui-debug.txt in the YunaUI folder.'); end
     elseif sub == 'buffdebug' then                                   -- (PARTY > buff timers: say how each one you cast on someone is worked out)
