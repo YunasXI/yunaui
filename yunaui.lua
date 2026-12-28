@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.84';
+addon.version = '1.1.85';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -15531,7 +15531,7 @@ local function draw_strip()
     end
     if kx == '_sx' then                                              -- (joined to the chat or under a bar: still kept whole on the screen - what it follows
         local SW_, SH_ = C.screen();                                 --  may sit by an edge, and a piece that follows was never kept in: off the screen, Byegawd)
-        local z_ = WATCH.size and WATCH.size['_sx'];
+        local z_ = (WATCH.size and WATCH.size['_sx']) or { W + 2 * pad + 20 * sc, H + 2 * pad + 40 * sc };   -- (its size not known yet: about the card's)
         if z_ and tonumber(cfg._sx) and tonumber(cfg._sy) and SW_ and SH_ then
             cfg._sx = math.max(0, math.min(SW_ - math.min(z_[1], SW_), cfg._sx));
             cfg._sy = math.max(0, math.min(SH_ - math.min(z_[2], SH_), cfg._sy));
@@ -25418,13 +25418,15 @@ ashita.events.register('command', 'yui_command', function(e)
         msg('Drag debug: for the next 15 seconds, try to drag the piece that is stuck (hold it and pull). A report follows.');
     elseif sub == 'place' then                                       -- (/yui place party 600 300: a piece put somewhere by its name - for one that can't be dragged)
         local nm_, px_, py_ = (args[3] or ''):lower(), tonumber(args[4]), tonumber(args[5]);
-        local NM = { alliance1 = 'alliance', alliance2 = 'ally2', ally1 = 'alliance', minimap = 'map', timers = 'timer', gear = 'strip', treasure = 'loot', enemies = 'enemy', castbar = 'cast' };
+        local NM = { alliance1 = 'alliance', alliance2 = 'ally2', ally1 = 'alliance', minimap = 'map', timers = 'timer', gear = 'strip', treasure = 'loot', enemies = 'enemy', castbar = 'cast', equip = 'strip', gearstrip = 'strip', equipment = 'strip' };
         nm_ = NM[nm_] or nm_;
+        if nm_ == 'strip' and type(cfg.strip_x) ~= 'number' then cfg.strip_x, cfg.strip_y = -1, -1; end
         if nm_ == '' or type(cfg[nm_ .. '_x']) ~= 'number' or not px_ or not py_ then
             msg('Usage: /yui place <piece> <x> <y>   e.g. /yui place party 600 300   (pieces: party, alliance, ally2, target, sub, enemy, pet, cast, exp, gil, bag, timer, strip, loot, chat, chat2, map)');
         else
             cfg[nm_ .. '_x'], cfg[nm_ .. '_y'] = math.floor(px_), math.floor(py_);
             if nm_ == 'party' then ALLY.py_set, cfg.party_bot = nil, nil; end
+            if nm_ == 'strip' then cfg.strip_anchor, cfg.strip_under = false, 'free'; end   -- (joined to the chats or under a bar it never moves: on its own, where you said)
             WATCH.one = WATCH.one or {}; WATCH.one[nm_ .. '_x'] = 3;
             WATCH.move = 3;
             save();
@@ -25500,6 +25502,9 @@ ashita.events.register('command', 'yui_command', function(e)
                         if g_ then gw_[#gw_ + 1] = string.format('%s at %d,%d size %dx%d hidden %s', tostring(nm), math.floor(g_.x or 0), math.floor(g_.y or 0), math.floor(g_.w or 0), math.floor(g_.h or 0), tostring(g_.hidden)); end
                     end
                 end
+                local sc_ = C.SCARD;
+                msg(string.format('Gear strip: show %s, joined to chats %s, under %s, at %s,%s | last drawn %s | showing %s', tostring(cfg.strip_show), tostring(C.sanc_on()),
+                    tostring(cfg.strip_under), tostring(cfg.strip_x), tostring(cfg.strip_y), sc_ and string.format('%d,%d to %d,%d', math.floor(sc_[1]), math.floor(sc_[2]), math.floor(sc_[3]), math.floor(sc_[4])) or 'never', tostring(DOLL and DOLL.shown)));
                 local dr_ = C.CHATR and C.CHATR[1];
                 msg(string.format('Game chat: hide it %s, hidden by %s | %s | YunaUI chat drawn %s', tostring(cfg.hide_game_chat), tostring(vana.gameui.hidden('chat_log')),
                     (#gw_ > 0) and table.concat(gw_, ' ; ') or 'no game chat window up', dr_ and string.format('at %d,%d %.1fs ago', math.floor(dr_[1]), math.floor(dr_[2]), os.clock() - dr_[5]) or 'never'));
