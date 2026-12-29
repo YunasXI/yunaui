@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.85';
+addon.version = '1.1.86';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -2535,6 +2535,15 @@ function C.ja_hit(tid, kind, param, m)                               -- an abili
         enemy_add(tid, b, (e.buffDurations and e.buffDurations[b]) or e.duration);
     end
 end
+C.STEPMSG = { [519] = 386, [520] = 391, [521] = 396, [591] = 448 };   -- (a Dancer's step that landed: Lethargic / Sluggish / Weakened / Bewildered Daze)
+function C.step_hit(tid, lv, m, param, actor)                        -- (its param is the daze's level: lv.1 .. lv.5 are five statuses in a row - the
+    local base = C.STEPMSG[m];                                       --  old level comes off, the new one goes on, 60 s from this step)
+    if not base or tid == nil or tid == 0 then return; end
+    lv = math.max(1, math.min(5, math.floor(tonumber(lv) or 1)));
+    if enemies[tid] then for k = 0, 4 do enemies[tid][base + k] = nil; end end
+    enemy_add(tid, base + lv - 1, 60);
+    pcall(C.esrc, tid, base + lv - 1, 14, param, actor);
+end
 local function enemy_off(id, status)
     if enemies[id] then enemies[id][status] = nil; end
     local pb = party_buffs[id];                                     -- (a party member's: off their card now, not at the next update)
@@ -3436,6 +3445,7 @@ local function read_action(e)
             if max == 0 then return; end
             if (m == 230 or m == 266) and kind == 4 then pcall(BUFFS.cast_on, actor, tid, p, param); end   -- (a buff you cast landed: PARTY > Buff timers on their card)
             if not is_party_id(tid) then pcall(C.ja_hit, tid, kind, param, m); end
+            if C.STEPMSG[m] and not is_party_id(tid) then pcall(C.step_hit, tid, p, m, param, actor); end   -- (TARGET: a Dancer's steps on the monster)
             if MSG_ON[m] then enemy_add(tid, p, debuff_secs(kind, param, p)); pcall(C.esrc, tid, p, kind, param, actor);
             elseif MSG_OFF[m] then enemy_off(tid, p);
             elseif MSG_DEATH[m] then enemies[tid] = nil;
