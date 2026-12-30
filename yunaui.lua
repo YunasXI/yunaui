@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.86';
+addon.version = '1.1.87';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -17308,7 +17308,8 @@ function C.loot_win()
     local fake = try or (L.n == 0 and (EDIT.on or (ui.open and ui.tab == 10)));   -- (its tab open, or Edit Mode: a preview to place it)
     local pv = fake and not try;                                     -- (a preview: always open, the chest not clickable)
     local chest = cfg.loot_chest ~= false;
-    if L.n == 0 and not fake then L.hov, L.chest_to = nil, nil; K.open, K.n, K.a = false, 0, 0; return; end
+    if L.n == 0 and not fake then L.hov, L.chest_to = nil, nil; K.n, K.a = 0, 0; return; end   -- (the pool empty: K.open is kept - left open, the next drop
+                                                                     --  comes out already open; only MINIMISE / a click on the chest shuts it - Crobat)
     local la = 1;                                                    -- (the list's own fade: in as it comes out of the chest, out as it goes back)
     if chest then
         if not fake and L.n > K.n and K.n > 0 and not K.open then K.shake = now; end   -- (another item: the shut chest jumps)
