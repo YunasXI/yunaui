@@ -3,7 +3,7 @@
 -- Japanese localization: Tsukasa (yunaui_jp.lua, yunaui_lang.lua; the [JP] lines) - https://github.com/Tsukasa-17/yunaui-jp
 addon.name    = 'yunaui';
 addon.author  = 'Yunas';
-addon.version = '1.1.87';
+addon.version = '1.1.88';
 addon.desc    = 'YunaUI: target bar, party and alliance lists, chat, your bars, gear strip, pet bar, cooldowns and a damage meter, in one style.';
 addon.link    = '';
 
@@ -13786,6 +13786,41 @@ end
 function C.scr_auto()                                                -- (GENERAL > Screen size on Automatic: a size picked by the player is theirs - ImGui
     return cfg.screen_mode ~= 'imgui' and cfg.screen_mode ~= 'big';  --  bigger than the game's window, the chat was held 5 % above the bottom - Ramtough)
 end
+-- GENERAL > LAYOUT > BRING LOST PIECES BACK: every piece that's partly off the screen (or nearly all of it) put whole on it,
+-- a little in from the edge - one click, instead of /yui place for each (a gear card stuck past the right edge - Dorito)
+function C.lost_home()
+    local SW, SH = C.screen();
+    local sc = YUI_GS();
+    local m = math.floor(24 * sc);                                   -- (a little in from the edge: easy to take with the mouse)
+    local moved, chat_lost = {}, false;
+    for kx, sz in pairs(WATCH.size or {}) do
+        local ky = type(kx) == 'string' and kx:sub(1, 1) ~= '_' and kx:match('^(.*)_x$');
+        ky = ky and (ky .. '_y');
+        local px, py = tonumber(cfg[kx]), tonumber(cfg[ky or '']);
+        if ky and px and py and px > -1000 and py > -1000 and type(sz) == 'table' then
+            local w, h = math.min(sz[1] or 1, SW), math.min(sz[2] or 1, SH);
+            if px < 0 or py < 0 or px + w > SW or py + h > SH or px + w < m or py + h < m or px > SW - m or py > SH - m then
+                if kx:find('^chat') then chat_lost = true; else
+                    local nx = math.max(m, math.min(SW - w - m, px));
+                    local ny = math.max(m, math.min(SH - h - m, py));
+                    if w + 2 * m > SW then nx = 0; end
+                    if h + 2 * m > SH then ny = 0; end
+                    cfg[kx], cfg[ky] = math.floor(nx), math.floor(ny);
+                    if kx == 'strip_x' then cfg.strip_anchor, cfg.strip_under = false, 'free'; end   -- (on its own, where it now is)
+                    WATCH.one = WATCH.one or {}; WATCH.one[kx] = 3;
+                    moved[#moved + 1] = kx;
+                end
+            end
+        end
+    end
+    if chat_lost then pcall(C.chat_home); moved[#moved + 1] = 'chat'; end
+    WATCH.move = 3;
+    save();
+    C.LOST_MSG = (#moved == 0) and string.format('Nothing was off the screen (%d x %d). If a piece still looks cut off, try another Screen size below.', SW, SH)
+        or string.format('%d piece%s brought back onto the screen.', #moved, #moved == 1 and '' or 's');
+    C.LOST_T = os.clock();
+end
+
 function C.chat_home()                                               -- (/yui chat home: every chat back at the screen's bottom left, the size it had - for a lost one)
     local W, H = C.chat_screen();
     cfg.chat_want = nil;
@@ -19475,6 +19510,13 @@ local function draw_window()
                     if imgui.IsItemHovered() then YUI_TIP(L[2]); end
                 end
                 hint(LAYOUT.msg or 'One click moves every piece of the UI for your screen size. Move anything afterwards as you like. Edit mode is at the top.');
+                local hw_ = math.floor((ROW_W - 8) / 2);
+                if accent_button('BRING LOST PIECES BACK##yui_lost', { hw_, 0 }, true, true) then pcall(C.lost_home); end
+                if imgui.IsItemHovered() then YUI_TIP('Any piece that sits partly or nearly all off the screen\nis put back whole on it, near where it was.\nNothing else moves.'); end
+                imgui.SameLine(0, 8);
+                if accent_button('COPY SCREEN REPORT##yui_scrrep', { hw_, 0 }, true, true) then pcall(vana.chat.run, '/yui screen'); C.LOST_MSG, C.LOST_T = 'Screen report copied: paste it in Discord when you ask for help with a piece that is off the screen.', os.clock(); end
+                if imgui.IsItemHovered() then YUI_TIP('Copies what YunaUI knows about your screen and where\neach piece is - to paste when you ask for help.'); end
+                if C.LOST_MSG and os.clock() - (C.LOST_T or 0) < 8 then hint(C.LOST_MSG); end
             end
             section('SIZE');                                         -- every piece at once (each one's own Size on top of it)
             row_slider('##yui_gscale', 'Size of everything', 'scale', 0.5, 4.0, 0.05, '%.2fx');
